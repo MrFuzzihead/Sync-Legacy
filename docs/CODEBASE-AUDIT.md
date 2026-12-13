@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. Current figures are in the implementation log. |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batches 1–4: **70.6 % line / 54.3 % branch**, 362 unit tests, 49 in-game checks. |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -71,8 +71,9 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 1 | SEC-1, SEC-2, BUG-1, BUG-2, BUG-9, BUG-10, PERF-1, REF-8, ARCH-1, ARCH-2, ARCH-5 (validation half) | ✅ complete | `spotlessCheck`, `check`, 289 tests | 62.4 % line / 47.2 % branch |
 | 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | ✅ complete | `spotlessCheck`, `check`, 325 tests | 64.2 % line / 49.3 % branch |
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
-| 4 | PERF-4, PERF-5, REF-7, REF-9, REF-10, REF-11, REF-12, REF-13, REF-14, REF-15, REF-17…REF-22 | planned | — | — |
-| 5 | Test-coverage phases 1–3 (resync/storage state machines, gameTest step queue, harness upgrades) | planned | — | — |
+| 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
+| 5 | PERF-4, PERF-5, REF-7, REF-9…REF-22 (remaining performance and refactor items) | planned | — | — |
+| 6 | Test-coverage phase 2–3 (gameTest step queue for time-dependent scenarios, client seams) | planned | — | — |
 
 
 ### Batch 1 — what actually changed
@@ -131,6 +132,21 @@ with `event.isCancelable()`, and the tests use a small subclass that reports can
 **Design note for BUG-3:** 1.7.10 has no `MinecraftServer.addScheduledTask` / `func_152344_a` /
 `isCallingFromMinecraftThread` (verified in the patched sources), so a tick-drained queue is the only supported hop.
 The queue adds at most one tick of latency to a sync request, which the client's 60-tick zoom absorbs.
+
+### Batch 4 — coverage and harness (what actually changed)
+
+| Item | Change | Verification |
+|---|---|---|
+| Resync state machine | New `TileEntityDualVerticalResyncTest` (10 tests) drives every `resyncPlayer` boundary: 60 same-dimension/different-dimension/dead/offline, 40 door, 30 snapshot, 25 marker, 0 unregister, −10 occupied, and the 1→0 countdown. | `common.tileentity` line coverage 53 % → 73 % |
+| Storage occupancy | `TileEntityShellStorageTest` +7 tests: occupant walked away / stepped outside / still inside, register on power, deregister on redstone cut, top-half mirror, vacating completion. | same |
+| Harness floors | Floors moved to `gradle.properties` (`sync.coverage.min.line=0.66`, `.branch=0.50`, raised after this batch) and per-package rules added for `tileentity`, `packet`, `core`, `block`, `shell`. | `check` enforces them |
+| gameTest harness | `gameTestServer` gained a 25-minute timeout, a `gameTestVerify` task that reads `run/server/logs/*.log` and fails the build without `SYNC_GAMETEST_OK`, and `copyGameTestLogs` staging `build/gametest-artifacts`. Both are configuration-cache safe. The workflow now runs one Gradle task and uploads the artifact directory. | `./gradlew gameTestServer` → 49/49, `SYNC_GAMETEST_OK`, BUILD SUCCESSFUL |
+| In-game save-window guard | `ServerGameTests` now writes the storage NBT with `canSavePlayer = 30` and asserts the owner and inventory still survive the reload — the in-game regression guard for BUG-1. | 49/49 checks (was 47) |
+| Static resources | New `LangFileTest` (key presence, duplicate keys, placeholder-count parity, stray `%`, command-key pairing) and `MetadataTest` (processed `mcmod.info` modid/version/mcversion/authors). | +11 tests |
+
+**Known test gap recorded by the new lang test:** 13 locales (`da_DK`, `es_AR`, `et_EE`, `fi_FI`, `fr_FR`, `hr_HR`,
+`nb_NO`, `nl_NL`, `pl_PL`, `pt_BR`, `uk_UA`, `zh_CN`, `zh_TW`) still omit both command strings. The test enforces
+"both or neither" rather than demanding translations; FEAT-6 remains open.
 
 ---
 
@@ -517,8 +533,8 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 
 | ID | Finding | Severity |
 |---|---|---|
-| ARCH-11 | The `game-test.yml` header claims `-DgameTest=true` and "the JaCoCo agent attached"; neither is true — `addon.gradle.kts` reads `project.hasProperty("gameTest")`/task names and deliberately does **not** instrument the game run | Medium (misleading docs) |
-| ARCH-12 | `gameTestServer` is an empty `DefaultTask` whose only content is a conditional `dependsOn(runServer)`; `check` compiles the game-test source set but never runs it | Medium |
+| ARCH-11 | The `game-test.yml` header claims `-DgameTest=true` and "the JaCoCo agent attached"; neither is true — `addon.gradle.kts` reads `project.hasProperty("gameTest")`/task names and deliberately does **not** instrument the game run | ✅ **Fixed (batch 4)** — header rewritten | Medium (misleading docs) |
+| ARCH-12 | `gameTestServer` is an empty `DefaultTask` whose only content is a conditional `dependsOn(runServer)`; `check` compiles the game-test source set but never runs it | ✅ **Fixed (batch 4)** — timeout, `gameTestVerify`, artifact staging | Medium |
 | ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | Medium |
 | ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | Medium |
 | ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | Low |
@@ -537,7 +553,7 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | The three questions every pack dev asks: "can I ban shells from the Nether?", "can I turn pigs off?", "can my inventory come with me?" | M |
 | FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | The current extension point is a string IMC that is documented wrong (5.2), unvalidated (ARCH-5), and cannot express subclasses | S |
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | S |
-| FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`) | S |
+| FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
 | FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | The tooltip shows owner/progress but not the state that matters when a player is stuck | S |
 | FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | Cross-dimension syncs into unloaded chunks are the documented cause of the "relog after syncing" warning | M |
@@ -687,7 +703,7 @@ Each scenario is ≤ 1,200 ticks (60 s of simulated time); the whole suite is ~8
 - Summary: `[SYNC-GAMETEST] <pass>/<total> checks passed (scenarios: n, ticks: n)`.
 - Exit via `FMLCommonHandler.exitJava(failures == 0 ? 0 : 1, false)` (already the pattern) — `System.exit` on the server thread skips server stop and can lose the log tail.
 
-### 7.5 Harness upgrades (this is where confidence is won or lost)
+### 7.5 Harness upgrades (this is where confidence is won or lost) — ✅ **implemented (batch 4)**
 
 **`gameTestServer` is a stub.** Verified:
 

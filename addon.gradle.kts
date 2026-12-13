@@ -5,7 +5,10 @@
 // MrFuzzihead/OpenPeripheral.
 
 import java.math.BigDecimal
+import java.time.Duration
 
+import org.gradle.api.GradleException
+import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
@@ -58,6 +61,15 @@ configurations.named("testRuntimeClasspath") {
 // differs), so a gameTest exec file cannot be merged with the on-disk classes. Reports would only show 0% coverage.
 val jacocoExecFiles = project.files(project.layout.buildDirectory.file("jacoco/test.exec"))
 
+// The floors live in gradle.properties so raising them is a one-line diff in the same PR that lands the tests.
+// The literals here are the previous hard-coded values, kept as fallbacks.
+val coverageMinLine = BigDecimal(
+    providers.gradleProperty("sync.coverage.min.line").getOrElse("0.55")
+)
+val coverageMinBranch = BigDecimal(
+    providers.gradleProperty("sync.coverage.min.branch").getOrElse("0.40")
+)
+
 fun jacocoClassDirs() = project.files(mainSourceSet.output.classesDirs).asFileTree.matching {
     // Generated version holder and the client rendering code are not meaningfully testable headless;
     // measuring them would only dilute the number.
@@ -93,18 +105,85 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
+        // Global backstop. The suite measures ~64% line / ~49% branch; the floor sits below that so a small
+        // refactor does not fail CI, but a real regression does.
         rule {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                // Regression guard at the current baseline, not a target. The suite measures ~60% line /
-                // ~44% branch; the floor sits a few points below so a small refactor does not fail CI.
-                minimum = BigDecimal("0.55")
+                minimum = coverageMinLine
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.40")
+                minimum = coverageMinBranch
+            }
+        }
+
+        // Per-package rules for the risky packages, all comfortably below the measured values. Without these the
+        // strong suites hide the weak ones inside the same global average.
+        //
+        // The includes list carries both the dotted and the slashed package name on purpose: JaCoCo package nodes
+        // are named one of the two depending on the element naming, and a pattern that matches nothing makes the
+        // rule silently vacuous.
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.tileentity",
+                "com/mrfuzzihead/sync/common/tileentity"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.65")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.packet",
+                "com/mrfuzzihead/sync/common/packet"
+            )
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.65")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.core",
+                "com/mrfuzzihead/sync/common/core"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.80")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.block",
+                "com/mrfuzzihead/sync/common/block"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.43")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.shell",
+                "com/mrfuzzihead/sync/common/shell"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.95")
             }
         }
     }
@@ -152,8 +231,93 @@ tasks.named("check").configure {
     dependsOn(gameTestSourceSet.classesTaskName)
 }
 
+// Copies whatever the run produced into build/ so CI can upload one directory. Missing directories are not an
+// error: a run that dies before writing a log still needs its (empty) artifact path to exist for the upload step.
+tasks.register<Copy>("copyGameTestLogs") {
+    group = "verification"
+    description = "Copies the game-test server logs and crash reports into build/gametest-artifacts"
+
+    val logsDir = project.layout.projectDirectory.dir("run/server/logs")
+    val crashDir = project.layout.projectDirectory.dir("run/server/crash-reports")
+
+    from(logsDir) { into("logs") }
+    from(crashDir) { into("crash-reports") }
+    into(project.layout.buildDirectory.dir("gametest-artifacts"))
+
+    // Never race the verification, which is still reading the live log files.
+    mustRunAfter("gameTestVerify")
+
+    onlyIf { logsDir.asFile.exists() || crashDir.asFile.exists() }
+}
+
+// Reads the server log and decides pass/fail, so developers get the same verdict locally as CI gets.
+tasks.register("gameTestVerify") {
+    group = "verification"
+    description = "Verifies the dedicated-server run wrote SYNC_GAMETEST_OK and no failure marker"
+
+    // Resolve the directory at configuration time so the task action captures only a serializable File. Everything
+    // else lives inside the action: capturing build-script values would break the configuration cache.
+    val logDir = layout.projectDirectory.dir("run/server/logs")
+        .asFile
+
+    if (tasks.names.contains("runServer")) {
+        mustRunAfter("runServer")
+    }
+
+    doLast {
+        val successMarker = "SYNC_GAMETEST_OK"
+        val failureMarker = "SYNC_GAMETEST_FAILED"
+        val summaryPattern = Regex("""\[SYNC-GAMETEST\] \d+/\d+ checks passed""")
+
+        val latest = java.io.File(logDir, "latest.log")
+        if (!latest.isFile) {
+            throw GradleException(
+                "Game test log not found: ${latest.absolutePath}. The dedicated server did not start or did not " +
+                    "write a log; refusing to report success without evidence."
+            )
+        }
+
+        // FML also writes fml-junk-earlystartup.log and may leave rotated logs behind, so scan every *.log.
+        val logFiles = logDir.listFiles { file -> file.isFile && file.name.endsWith(".log") }
+            ?.sortedBy { it.name }
+            ?: emptyList()
+
+        val contents = logFiles.associateWith { it.readText() }
+        val failing = contents.filterValues { it.contains(failureMarker) }.keys
+        val passing = contents.filterValues { it.contains(successMarker) }.keys
+
+        contents.values.forEach { text ->
+            text.lineSequence()
+                .filter { summaryPattern.containsMatchIn(it) }
+                .forEach { println(it.trim()) }
+        }
+
+        if (failing.isNotEmpty() || passing.isEmpty()) {
+            val reason = if (failing.isNotEmpty()) {
+                "found $failureMarker in ${failing.joinToString { "log " + it.name }}"
+            } else {
+                "no $successMarker marker in " +
+                    (logFiles.joinToString { it.name }.ifEmpty { "any log (no *.log files)" })
+            }
+            val tail = latest.readLines().takeLast(40).joinToString("\n")
+            throw GradleException(
+                "Game test failed: $reason.\nLast 40 lines of ${latest.name}:\n$tail"
+            )
+        }
+    }
+}
+
 tasks.register("gameTestServer") {
     group = "verification"
-    description = "Boots a dedicated server, runs the in-game game test mod, and exits with its result"
+    description = "Boots a dedicated server, runs the in-game game test mod, and verifies its verdict"
+
+    // A game run is never up to date, and a hung JVM must not burn the full CI budget.
+    outputs.upToDateWhen { false }
+    timeout.set(Duration.ofMinutes(25))
+
     if (isGameTestRun && tasks.names.contains("runServer")) dependsOn(tasks.named("runServer"))
+    dependsOn(tasks.named("gameTestVerify"))
+
+    // Archive logs and crash reports even when the run or the verification fails.
+    finalizedBy(tasks.named("copyGameTestLogs"))
 }

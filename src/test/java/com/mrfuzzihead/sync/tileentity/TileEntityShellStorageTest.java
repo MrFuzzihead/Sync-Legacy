@@ -3,14 +3,22 @@ package com.mrfuzzihead.sync.tileentity;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -18,18 +26,23 @@ import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 
 import ichun.common.core.config.Config;
 
 /**
- * Behavior tests for the shell storage tile entity: defaults, NBT persistence, reset, power detection and the
- * Redstone Flux intake contract.
+ * Behavior tests for the shell storage tile entity: defaults, NBT persistence, reset, power detection, the Redstone
+ * Flux intake contract and the per tick occupancy bookkeeping in {@code updateEntity}.
  */
 public class TileEntityShellStorageTest {
+
+    private static final String PLAYER_NAME = "Alice";
 
     private Config previousConfig;
 
@@ -38,6 +51,8 @@ public class TileEntityShellStorageTest {
     private Config config;
 
     private World world;
+
+    private MockedStatic<ShellHandler> shellHandler;
 
     @Before
     public void setUp() {
@@ -50,6 +65,8 @@ public class TileEntityShellStorageTest {
         Sync.config = this.config;
         Sync.logger = mock(Logger.class);
         this.world = mock(World.class);
+        this.shellHandler = Mockito.mockStatic(ShellHandler.class);
+        ShellHandler.syncInProgress.clear();
         registerTileEntityMapping();
     }
 
@@ -63,6 +80,8 @@ public class TileEntityShellStorageTest {
 
     @After
     public void tearDown() {
+        ShellHandler.syncInProgress.clear();
+        this.shellHandler.close();
         Sync.config = this.previousConfig;
         Sync.logger = this.previousLogger;
     }
@@ -84,6 +103,26 @@ public class TileEntityShellStorageTest {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("unable to read powReceived", e);
         }
+    }
+
+    private static void setPowReceived(TileEntityDualVertical tile, int value) {
+        try {
+            Field field = TileEntityDualVertical.class.getDeclaredField("powReceived");
+            field.setAccessible(true);
+            field.setInt(tile, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to set powReceived", e);
+        }
+    }
+
+    /**
+     * A bottom half whose resync countdown is parked below {@code -10}, so the inherited state machine is inert and
+     * only the storage specific tick work runs.
+     */
+    private TileEntityShellStorage createIdleTile(int x, int y, int z) {
+        TileEntityShellStorage tile = createTile(x, y, z);
+        tile.resyncPlayer = -20;
+        return tile;
     }
 
     @Test
@@ -251,5 +290,160 @@ public class TileEntityShellStorageTest {
         assertEquals(0, bottom.getMaxEnergyStored(ForgeDirection.UP));
         assertTrue(bottom.canConnectEnergy(ForgeDirection.UP));
         assertFalse(top.canConnectEnergy(ForgeDirection.UP));
+    }
+
+    // ------------------------------------------------------------------ updateEntity occupancy
+
+    @Test
+    public void updateClearsAnOccupantWhoWalkedAway() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.occupied = true;
+        tile.hasPower = false;
+        tile.setPlayerName(PLAYER_NAME);
+        when(this.world.getPlayerEntityByName(PLAYER_NAME)).thenReturn(null);
+
+        tile.updateEntity();
+
+        assertFalse("an absent player releases the shell", tile.occupied);
+        assertEquals("", tile.getPlayerName());
+        verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
+        verify(this.world, times(1)).func_147453_f(4, 64, 4, null);
+        this.shellHandler.verify(() -> ShellHandler.removeShell(any(), any()), never());
+    }
+
+    @Test
+    public void updateClearsAnOccupantWhoSteppedOutsideTheRadius() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.occupied = true;
+        tile.hasPower = false;
+        tile.setPlayerName(PLAYER_NAME);
+        EntityPlayer player = mock(EntityPlayer.class);
+        player.posX = 9.0D;
+        player.posZ = 4.5D;
+        setBoundingBox(player, AxisAlignedBB.getBoundingBox(9.0D, 64.0D, 4.0D, 10.0D, 65.0D, 5.0D));
+        when(this.world.getPlayerEntityByName(PLAYER_NAME)).thenReturn(player);
+
+        tile.updateEntity();
+
+        assertFalse("a player beyond 0.75 blocks releases the shell", tile.occupied);
+        assertEquals("", tile.getPlayerName());
+        verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
+    }
+
+    @Test
+    public void updateKeepsAnOccupantWhoIsStillInside() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.occupied = true;
+        tile.hasPower = false;
+        tile.setPlayerName(PLAYER_NAME);
+        EntityPlayer player = mock(EntityPlayer.class);
+        player.posX = 4.5D;
+        player.posZ = 4.5D;
+        setBoundingBox(player, AxisAlignedBB.getBoundingBox(4.0D, 64.0D, 4.0D, 5.0D, 65.0D, 5.0D));
+        when(this.world.getPlayerEntityByName(PLAYER_NAME)).thenReturn(player);
+
+        tile.updateEntity();
+
+        assertTrue("a player standing in the shell keeps it claimed", tile.occupied);
+        assertEquals(PLAYER_NAME, tile.getPlayerName());
+        verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+        this.shellHandler.verify(() -> ShellHandler.removeShell(any(), any()), never());
+    }
+
+    @Test
+    public void updateRegistersTheShellWhenPowerArrives() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.hasPower = false;
+        tile.setPlayerName(PLAYER_NAME);
+        setPowReceived(tile, 1000);
+
+        tile.updateEntity();
+
+        assertTrue("the shell is powered once the RF requirement is met", tile.hasPower);
+        this.shellHandler.verify(() -> ShellHandler.addShell(PLAYER_NAME, tile, true));
+        verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
+    }
+
+    @Test
+    public void updateDeregistersWhenRedstoneIsCut() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.hasPower = true;
+        tile.setPlayerName(PLAYER_NAME);
+        this.shellHandler.when(() -> ShellHandler.isShellAlreadyRegistered(tile))
+            .thenReturn(true);
+
+        tile.updateEntity();
+
+        assertFalse("losing the signal drops the stored power flag", tile.hasPower);
+        this.shellHandler.verify(() -> ShellHandler.removeShell(PLAYER_NAME, tile));
+        verify(this.world, times(1)).func_147453_f(4, 64, 4, null);
+        verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    public void updateMirrorsTheBottomHalfOntoTheTop() {
+        TileEntityShellStorage bottom = createIdleTile(4, 64, 4);
+        bottom.occupied = true;
+        bottom.hasPower = false;
+        bottom.prevPlayerName = PLAYER_NAME;
+        bottom.setPlayerName(PLAYER_NAME);
+        bottom.occupationTime = 33;
+        EntityPlayer occupant = mock(EntityPlayer.class);
+        bottom.playerInstance = occupant;
+
+        TileEntityShellStorage top = createTile(4, 65, 4);
+        top.top = true;
+        top.pair = bottom;
+        top.resyncPlayer = -20;
+
+        top.updateEntity();
+
+        assertTrue(top.occupied);
+        assertFalse(top.hasPower);
+        assertSame(occupant, top.playerInstance);
+        assertEquals(PLAYER_NAME, top.prevPlayerName);
+        assertEquals(PLAYER_NAME, top.getPlayerName());
+        assertEquals("a non syncing half is not counted down", 33, top.occupationTime);
+        this.shellHandler.verifyNoInteractions();
+    }
+
+    @Test
+    public void updateCompletesVacating() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.occupied = true;
+        tile.syncing = true;
+        tile.vacating = true;
+        tile.hasPower = false;
+        tile.occupationTime = 1;
+        tile.setPlayerName(PLAYER_NAME);
+        tile.setPlayerNBT(new NBTTagCompound());
+
+        tile.updateEntity();
+
+        assertFalse(tile.occupied);
+        assertFalse(tile.syncing);
+        assertFalse(tile.vacating);
+        assertEquals("", tile.getPlayerName());
+        assertTrue(
+            "the snapshot is dropped once the player is out",
+            tile.getPlayerNBT()
+                .hasNoTags());
+        this.shellHandler.verify(() -> ShellHandler.removeShell(PLAYER_NAME, tile));
+        verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
+        verify(this.world, times(1)).func_147453_f(4, 64, 4, null);
+    }
+
+    /**
+     * {@code Entity.boundingBox} is a public final field in 1.7.10, so the occupancy radius checks need it injected
+     * reflectively rather than assigned.
+     */
+    private static void setBoundingBox(net.minecraft.entity.Entity entity, AxisAlignedBB box) {
+        try {
+            Field field = net.minecraft.entity.Entity.class.getDeclaredField("boundingBox");
+            field.setAccessible(true);
+            field.set(entity, box);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unable to set the entity bounding box", e);
+        }
     }
 }

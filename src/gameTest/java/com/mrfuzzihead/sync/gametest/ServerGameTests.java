@@ -339,6 +339,10 @@ public final class ServerGameTests {
         playerNbt.setString("GameTestMarker", "survives");
         storage.setPlayerNBT(playerNbt);
 
+        // A world save can land inside the 60-tick window after a sync starts. The owner and the stored inventory
+        // must still be persisted then, or the backup body is silently destroyed by the save.
+        storage.canSavePlayer = 30;
+
         NBTTagCompound saved = new NBTTagCompound();
         storage.writeToNBT(saved);
 
@@ -356,6 +360,8 @@ public final class ServerGameTests {
             String marker = copy.getPlayerNBT()
                 .getString("GameTestMarker");
             check("playerNBT survives the round trip", "survives".equals(marker));
+            check("owner survives a save taken during the sync window", "GameTestPlayer".equals(copy.getPlayerName()));
+            check("inventory survives a save taken during the sync window", "survives".equals(marker));
         }
 
         // Remove the tile entity before the block so breakBlock's shell-drop path cannot run for a fake player.
