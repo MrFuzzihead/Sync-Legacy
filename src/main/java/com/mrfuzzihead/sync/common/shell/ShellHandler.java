@@ -1,8 +1,11 @@
 package com.mrfuzzihead.sync.common.shell;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map.Entry;
+import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayer;
 
@@ -23,17 +26,29 @@ public class ShellHandler {
     public static SetMultimap<String, TileEntityDualVertical> playerShells = HashMultimap.create();
     public static HashMap<String, TileEntityDualVertical> syncInProgress = new HashMap<>();
 
+    /**
+     * Identity-based membership index for {@link #playerShells}. {@code SetMultimap#containsValue(Object)} walks every
+     * shell of every player, which made the per-tick registration check grow quadratically with the
+     * number of blocks and shells. This set answers the same question in constant time, keyed by reference identity so
+     * it matches how tile entities are compared elsewhere in the registry.
+     */
+    static final Set<TileEntityDualVertical> registeredShells = Collections
+        .newSetFromMap(new IdentityHashMap<TileEntityDualVertical, Boolean>());
+
     public static void addShell(String playerName, TileEntityDualVertical dualVertical, boolean shouldChunkLoad) {
-        if (!playerShells.containsEntry(playerName, dualVertical)) {
-            playerShells.put(playerName, dualVertical);
-            if (shouldChunkLoad && !ChunkLoadHandler.isAlreadyChunkLoaded(dualVertical)) {
-                ChunkLoadHandler.addShellAsChunkloader(dualVertical);
-            }
+        if (!registeredShells.add(dualVertical)) {
+            return;
+        }
+
+        playerShells.put(playerName, dualVertical);
+        if (shouldChunkLoad && !ChunkLoadHandler.isAlreadyChunkLoaded(dualVertical)) {
+            ChunkLoadHandler.addShellAsChunkloader(dualVertical);
         }
     }
 
     public static void removeShell(String playerName, TileEntityDualVertical dualVertical) {
         if (playerName != null && dualVertical != null) {
+            registeredShells.remove(dualVertical);
             playerShells.remove(playerName, dualVertical);
             ChunkLoadHandler.removeShellAsChunkloader(dualVertical);
             dualVertical.reset();
@@ -52,7 +67,16 @@ public class ShellHandler {
     }
 
     public static boolean isShellAlreadyRegistered(TileEntityDualVertical dualVertical) {
-        return playerShells.containsValue(dualVertical);
+        return registeredShells.contains(dualVertical);
+    }
+
+    /**
+     * Drops every registry. Called on server stop so a shutdown cannot retain stale tile entities from the last world.
+     */
+    public static void clear() {
+        playerShells.clear();
+        syncInProgress.clear();
+        registeredShells.clear();
     }
 
     public static void updatePlayerOfShells(EntityPlayer player, TileEntityDualVertical dv, boolean all) {

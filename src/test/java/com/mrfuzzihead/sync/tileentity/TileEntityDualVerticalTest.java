@@ -6,13 +6,21 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -20,6 +28,7 @@ import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.InOrder;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
@@ -336,5 +345,79 @@ public class TileEntityDualVerticalTest {
 
         tile.setPlayerName("Alice");
         assertEquals(48000.0F, tile.getBuildProgress(), 0.0F);
+    }
+
+    @Test
+    public void keepInventoryIsRestoredWhenTheSnapshotThrows() {
+        GameRules rules = mock(GameRules.class);
+        when(rules.getGameRuleBooleanValue("keepInventory")).thenReturn(true);
+        when(this.world.getGameRules()).thenReturn(rules);
+
+        try {
+            withKeepInventoryDisabled(this.world, () -> { throw new IllegalStateException("boom"); });
+            fail("the action exception must propagate");
+        } catch (IllegalStateException e) {
+            assertEquals("boom", e.getMessage());
+        }
+
+        verify(rules).setOrCreateGameRule("keepInventory", "false");
+        verify(rules).setOrCreateGameRule("keepInventory", "true");
+    }
+
+    @Test
+    public void keepInventoryIsRestoredOnTheHappyPath() {
+        GameRules rules = mock(GameRules.class);
+        when(rules.getGameRuleBooleanValue("keepInventory")).thenReturn(true);
+        when(this.world.getGameRules()).thenReturn(rules);
+        final boolean[] ran = { false };
+
+        withKeepInventoryDisabled(this.world, () -> ran[0] = true);
+
+        assertTrue("the wrapped action must run", ran[0]);
+        InOrder order = inOrder(rules);
+        order.verify(rules)
+            .setOrCreateGameRule("keepInventory", "false");
+        order.verify(rules)
+            .setOrCreateGameRule("keepInventory", "true");
+    }
+
+    @Test
+    public void keepInventoryStaysFalseWhenItWasAlreadyFalse() {
+        GameRules rules = mock(GameRules.class);
+        when(rules.getGameRuleBooleanValue("keepInventory")).thenReturn(false);
+        when(this.world.getGameRules()).thenReturn(rules);
+        final boolean[] ran = { false };
+
+        withKeepInventoryDisabled(this.world, () -> ran[0] = true);
+
+        assertTrue(ran[0]);
+        InOrder order = inOrder(rules);
+        // Already false, so the seam sets it false and restores false: two identical calls, never "true".
+        order.verify(rules, times(2))
+            .setOrCreateGameRule("keepInventory", "false");
+        verify(rules, never()).setOrCreateGameRule("keepInventory", "true");
+    }
+
+    /**
+     * The seam is package-private in the production package, so the test reaches it reflectively.
+     */
+    private static void withKeepInventoryDisabled(World targetWorld, Runnable action) {
+        try {
+            Method method = TileEntityDualVertical.class
+                .getDeclaredMethod("withKeepInventoryDisabled", World.class, Runnable.class);
+            method.setAccessible(true);
+            method.invoke(null, targetWorld, action);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException) {
+                throw (RuntimeException) cause;
+            }
+            if (cause instanceof Error) {
+                throw (Error) cause;
+            }
+            throw new AssertionError("unexpected checked exception from the seam", cause);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("TileEntityDualVertical.withKeepInventoryDisabled is not callable", e);
+        }
     }
 }

@@ -258,9 +258,8 @@ public class Sync implements IConfigUser {
 
     @EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
-        ChunkLoadHandler.shellTickets.clear();
-        ShellHandler.syncInProgress.clear();
-        ShellHandler.playerShells.clear();
+        ChunkLoadHandler.clearTickets();
+        ShellHandler.clear();
     }
 
     @EventHandler

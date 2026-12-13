@@ -20,6 +20,7 @@ import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 
 import org.apache.logging.log4j.Level;
 
@@ -237,6 +238,12 @@ public class EventHandler {
             EntityPlayerMP player = (EntityPlayerMP) event.entityLiving;
             TileEntityDualVertical tpPosition = getClosestRespawnShell(player);
             if (tpPosition != null) {
+                // FML's event transformer makes @Cancelable events report isCancelable() == true in game. Guard the
+                // call so an environment where the transformer has not run (for example a plain-JVM unit test)
+                // cannot throw here; the resync below still happens either way.
+                if (event.isCancelable()) {
+                    event.setCanceled(true);
+                }
                 PacketHandler.sendToPlayer(
                     Sync.channels,
                     new PacketZoomCamera(
@@ -265,6 +272,21 @@ public class EventHandler {
                     persistent.getInteger("Sync_HealthReduction") + Sync.config.getInt("reduceHealthOnDeathSync"));
                 player.getEntityData()
                     .setTag("PlayerPersisted", persistent);
+            }
+        }
+    }
+
+    @SubscribeEvent
+    public void onPlayerDrops(PlayerDropsEvent event) {
+        // A player who is being resynced into a backup body must not also drop the dying body's inventory: the
+        // resync restores the shell's own snapshot, so the drops would duplicate it.
+        if (event.entityPlayer == null) return;
+        if (!(event.entityPlayer instanceof EntityPlayerMP)) return;
+        NBTTagCompound data = event.entityPlayer.getEntityData();
+        boolean deathSyncing = data != null && data.getBoolean("isDeathSyncing");
+        if (deathSyncing || ShellHandler.syncInProgress.containsKey(event.entityPlayer.getCommandSenderName())) {
+            if (event.isCancelable()) {
+                event.setCanceled(true);
             }
         }
     }

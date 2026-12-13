@@ -36,11 +36,11 @@ finding depends on framework behavior (FML 1.7.10, iChunUtil), the resolved depe
 | 3 | **BUG-1** `writeToNBT` blanks the stored owner and inventory while `canSavePlayer > 0` — an autosave in that 3-second window permanently destroys a backup shell | High | S | ✅ Batch 1 |
 | 4 | **PERF-1** `PacketShellState.handleClient` never de-duplicates (class has no `equals`), so the client shell list grows without bound and re-renders duplicates every frame | High | S | ✅ Batch 1 |
 | 5 | **BUG-2** The radial-menu filter removes the same index twice; with the origin shell at the last index this throws `IndexOutOfBoundsException` from the render tick | High | S | ✅ Batch 1 |
-| 6 | **SEC-3** The server never enforces `allowCrossDimensional`, the End restriction, or proximity on a manual sync — all of it is client-side policy | High | S | ⏳ Batch 2 |
+| 6 | **SEC-3** The server never enforces `allowCrossDimensional`, the End restriction, or proximity on a manual sync — all of it is client-side policy | High | S | ✅ Batch 2 |
 | 7 | **ARCH-1** Waila and AE2 IMC payloads still name the pre-port packages (`sync.client.…`, `sync.common.…`), so both integrations are dead | High | S | ✅ Batch 1 |
 | 8 | **ARCH-2** The README-documented treadmill IMC targets `"Sync"` while the modid is `"sync"`; FML IMC is case-sensitive, so third-party registration never arrives | High | S | ✅ Batch 1 |
 | 9 | **BUG-3** All packet handlers execute on the netty thread (iChunUtil has no main-thread hop) and mutate tile entities, players and world state from there | High | M | ⏳ Batch 3 |
-| 10 | **PERF-2** `ShellHandler.isShellAlreadyRegistered` is an O(S) multimap scan called every tick per block, and every treadmill runs an entity AABB query per tick even when idle | Medium‑High | S/M | ⏳ Batch 2 (registry half) |
+| 10 | **PERF-2** `ShellHandler.isShellAlreadyRegistered` is an O(S) multimap scan called every tick per block, and every treadmill runs an entity AABB query per tick even when idle | Medium‑High | S/M | ✅ Batch 2 (registry half; treadmill AABB still open) |
 
 ### 0.2 What is actually healthy (do not "fix" these)
 
@@ -69,7 +69,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | Batch | Items | State | Verification | Coverage after |
 |---|---|---|---|---|
 | 1 | SEC-1, SEC-2, BUG-1, BUG-2, BUG-9, BUG-10, PERF-1, REF-8, ARCH-1, ARCH-2, ARCH-5 (validation half) | ✅ complete | `spotlessCheck`, `check`, 289 tests | 62.4 % line / 47.2 % branch |
-| 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | planned | — | — |
+| 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | ✅ complete | `spotlessCheck`, `check`, 325 tests | 64.2 % line / 49.3 % branch |
 | 3 | BUG-3, REF-1…REF-7, REF-9…REF-19, PERF-4, PERF-5 | planned | — | — |
 | 4 | Test-coverage phases 1–3 (resync/storage state machines, gameTest step queue, harness upgrades) | planned | — | — |
 
@@ -91,6 +91,27 @@ Deviations recorded for review: SEC-1 was implemented as *server-authoritative p
 rather than removing the wire fields, to avoid a protocol change while still eliminating the exploit. `ARCH-5` is
 only half done — the typed `SyncAPI` (ARCH-4) and the subclass-aware map lookup are still open.
 
+### Batch 2 — what actually changed
+
+| Item | Change | Tests |
+|---|---|---|
+| SEC-3 | `PacketSyncRequest.execute` now resolves top halves to their pair, requires an `EntityPlayerMP`, requires a storage origin, requires `player.dimension == dimID`, requires `getDistanceSq(...) <= 1.0`, rejects self-sync, and enforces `allowCrossDimensional` (including the End rule) before any state is written. | +11 in `PacketSyncRequestTest` |
+| BUG-4 | `onLivingDeath` cancels the death when a shell is queued (guarded by `event.isCancelable()`), and `onPlayerDrops` cancels drops while `isDeathSyncing` or a sync is in progress. Verified in the patched `EntityPlayer.onDeath`: the hook returns before `dropAllItems`, so the dying body no longer drops the inventory that the shell snapshot restores. | +4 in `EventHandlerTest` |
+| BUG-5 | New `TileEntityDualVertical.withKeepInventoryDisabled(World, Runnable)` restores the gamerule in `finally`; the snapshot now runs inside it. | +3 in `TileEntityDualVerticalTest` |
+| BUG-6 | New `BlockDualVertical.withDamageType(String, Runnable)` restores `DamageSource.outOfWorld.damageType` in `finally`; both damage sites use it. | +1 in `BlockDualVerticalTest` |
+| BUG-7 | `TileEntityTreadmill.tryLatch` requires `EntityLiving` + a registered class; `powerOutput()` is null-safe for unregistered classes. | +2 in `TileEntityTreadmillTest` |
+| BUG-8 + PERF-3 | `addShellAsChunkloader` returns before `requestTicket` when chunk loading is disabled (reflection hack deleted), never caches a null ticket, logs the quota miss, and `isAlreadyChunkLoaded` requires a live ticket. | +3 in `ChunkLoadHandlerTest` |
+| BUG-11 | Comparator signal is computed with `Math.max(1, requirement / 15)` and clamped to `[0, 15]`. | +2 in `BlockDualVerticalTest` |
+| BUG-12 | New `TileEntityTreadmill.rfPerTick(power, ratio)` returns 0 for a non-positive ratio instead of saturating to `Integer.MAX_VALUE`. (The config minimum is still 0; the use site is now safe.) | +2 in `TileEntityTreadmillTest` |
+| PERF-2 | `ShellHandler` keeps an identity-based `registeredShells` set next to the multimap, so the per-tick "already registered" check is O(1) instead of a full multimap scan; `ShellHandler.clear()` drops all three registries on server stop. | +4 in `ShellHandlerTest` |
+
+**Correction to this audit's own advice (important for future work):** in 1.7.10 a `@Cancelable` event only
+reports `isCancelable() == true` after FML's event transformer has rewritten the class, which happens inside the
+LaunchClassLoader. In a plain-JVM unit test the raw event throws
+`IllegalArgumentException: Attempted to cancel a uncancelable event`. Both cancellation sites are therefore guarded
+with `event.isCancelable()`, and the tests use a small subclass that reports cancelable explicitly. Never call
+`setCanceled` unguarded in code that may also run outside a Forge launch.
+
 ---
 
 ## 1. Correctness bugs
@@ -102,15 +123,15 @@ Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior 
 | BUG-1 | High | ✅ **Fixed (batch 1)** — owner and inventory are persisted unconditionally | `common/tileentity/TileEntityDualVertical.java:343-353` |
 | BUG-2 | High | ✅ **Fixed (batch 1)** — single-pass filter in `RadialMenuSelection` | `client/core/TickHandlerClient.java:324-341`, `common/core/EventHandler.java:84-101` |
 | BUG-3 | High | Packet handlers run on the netty I/O thread and mutate world/player state there | all of `common/packet/*` + iChunUtil `ChannelHandler$PacketExecuter` |
-| BUG-4 | Medium | `LivingDeathEvent` is never canceled, so the death (and its item drops) still happens before the resync | `common/core/EventHandler.java:282-320` |
-| BUG-5 | Medium | `keepInventory` game rule is flipped globally and restored outside any `try`/`finally` | `TileEntityDualVertical.java:190-220` |
-| BUG-6 | Medium | `DamageSource.outOfWorld.damageType` is mutated globally and restored outside any `try`/`finally` | `BlockDualVertical.java:125-130`, `:581-584` |
-| BUG-7 | Medium | `powerOutput()` dereferences the treadmill map without a null check; the client latch path casts to `EntityLiving` without `instanceof` | `TileEntityTreadmill.java:371-372`, `:62-70`, `:111-127` |
-| BUG-8 | Medium | `ChunkLoadHandler` caches `null` tickets, then `isAlreadyChunkLoaded` treats `containsKey` as success — the shell never retries | `common/core/ChunkLoadHandler.java:78-115` |
+| BUG-4 | Medium | ✅ **Fixed (batch 2)** — death is canceled when a shell is queued, and player drops are suppressed while syncing | `common/core/EventHandler.java:282-320` |
+| BUG-5 | Medium | ✅ **Fixed (batch 2)** — `withKeepInventoryDisabled` restores the rule in `finally` | `TileEntityDualVertical.java:190-220` |
+| BUG-6 | Medium | ✅ **Fixed (batch 2)** — `withDamageType` restores the static damage type in `finally` | `BlockDualVertical.java:125-130`, `:581-584` |
+| BUG-7 | Medium | ✅ **Fixed (batch 2)** — `tryLatch` checks `instanceof` + registration; `powerOutput` is null-safe | `TileEntityTreadmill.java:371-372`, `:62-70`, `:111-127` |
+| BUG-8 | Medium | ✅ **Fixed (batch 2)** — null tickets are not cached and a quota miss is retried later | `common/core/ChunkLoadHandler.java:78-115` |
 | BUG-9 | Medium | ✅ **Fixed (batch 1)** — write side now matches the read side for constructors | `TileEntityDualVertical.java:382-384` vs `PacketShellState.java:58-60` |
 | BUG-10 | Medium | ✅ **Fixed (batch 1)** — `@Instance("sync")` matches the modid | `common/Sync.java:68` |
-| BUG-11 | Low | Comparator override overflows to `Integer.MAX_VALUE` when `shellConstructionPowerRequirement < 15` | `BlockDualVertical.java:637-648` |
-| BUG-12 | Low | `ratioRF = 0` (a legal config value) yields `Infinity` → `Integer.MAX_VALUE` RF from a treadmill | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
+| BUG-11 | Low | ✅ **Fixed (batch 2)** — step is clamped and the signal is capped at 15 | `BlockDualVertical.java:637-648` |
+| BUG-12 | Low | ✅ **Fixed (batch 2)** — `rfPerTick` returns 0 for a non-positive ratio | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
 | BUG-13 | Low | A shell placed on a non-opaque block is deleted without an item drop | `BlockDualVertical.java:413-421` |
 | BUG-14 | Low | `removedByPlayer`/`onNeighborBlockChange` assume the pair exists; a half without a pair leaks the block | `BlockDualVertical.java:413-435` |
 | BUG-15 | Low | `acceptableRemoteVersions = "[4.0.0,4.1.0)"` versus a git-hash build version may make FML reject identical dev builds | `common/Sync.java:65` |
@@ -170,7 +191,7 @@ Consequences traced through this mod's handlers:
 
 **Fix:** one dispatcher used by every `execute`/`readFrom` that has side effects: `if (side.isServer()) MinecraftServer.getServer().func_152344_a(runnable) with a size/field validation gate`, and reject client-bound packets that arrive on the server.
 
-### BUG-4 — death is never canceled, so drops and death both happen ⚠️
+### BUG-4 — death is never canceled, so drops and death both happen ⚠️ **FIXED (batch 2)**
 
 `onLivingDeath` (`EventHandler.java:282-320`) finds a shell, restores health to 20, sets `isDeathSyncing`, and queues the resync — but never calls `event.setCanceled(true)`. `LivingDeathEvent` *is* `@Cancelable` in 1.7.10 and Forge's `ForgeHooks.onLivingDeath` returns early when it is canceled. Nothing in this mod handles `PlayerDropsEvent` (the only occurrence is the deliberate `FakePlayer` drop simulation in `BlockDualVertical`).
 
@@ -178,7 +199,7 @@ So the dying body still drops its inventory into the world, and then the resync 
 
 **Fix:** cancel the event when a shell is found, and add a regression test that `PlayerDropsEvent` is not posted for a player in `syncInProgress`. Confirm the hardcore ban path afterwards.
 
-### BUG-5 / BUG-6 — global state mutated without `try`/`finally` ✅
+### BUG-5 / BUG-6 — global state mutated without `try`/`finally` ✅ **FIXED (batch 2)**
 
 ```java
 // TileEntityDualVertical.java:193-220
@@ -194,7 +215,7 @@ If the `EntityPlayerMP` constructor or `clonePlayer` throws (mods do this), the 
 
 **Fix:** `try`/`finally`, four lines each. The tests in §7.2 make both a red build.
 
-### BUG-7 — unguarded treadmill lookups ✅
+### BUG-7 — unguarded treadmill lookups ✅ **FIXED (batch 2)**
 
 ```java
 // TileEntityTreadmill.java:371-372
@@ -208,7 +229,7 @@ power = Sync.treadmillEntityHashMap.get(this.latchedEnt.getClass()).intValue();
 
 **Fix:** resolve with `Entity e = getEntityByID(id); if (e instanceof EntityLiving && isEntityValidForTreadmill(e)) {...} else { latchedEntId = -1; latchedEnt = null; }`, and `Integer p = map.get(cls); if (p == null) return 0;`.
 
-### BUG-8 — a lost chunk ticket permanently disables that shell's chunk loading ✅
+### BUG-8 — a lost chunk ticket permanently disables that shell's chunk loading ✅ **FIXED (batch 2)**
 
 ```java
 // ChunkLoadHandler.java:72-108
@@ -275,7 +296,7 @@ The channel is registered on both sides with one codec and no direction filter (
 
 **Fix:** make the config sync a distinct server→client packet whose `readFrom` performs no side effects, reject it when `side == Side.SERVER`, and validate every range before `updateSession`.
 
-### SEC-3 — the entire cross-dimension policy is client-side ✅ **High**
+### SEC-3 — the entire cross-dimension policy is client-side ✅ **High — FIXED (batch 2)**
 
 `PacketSyncRequest.execute` validates only:
 
@@ -315,8 +336,8 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | ID | Finding | Location | Cost model |
 |---|---|---|---|
 | PERF-1 | Client shell list grows without bound — duplicates every entry on every packet | `PacketShellState.java:86-104` | ✅ **Fixed (batch 1)** |
-| PERF-2 | `isShellAlreadyRegistered` is `containsValue` on a `HashMultimap` | `ShellHandler.java:54-56` | Θ(C×S) per tick (50 tiles × 200 shells = 10 k comparisons/tick) |
-| PERF-3 | Chunk ticket requested *before* the `allowChunkLoading` check, then defeated by reflection | `ChunkLoadHandler.java:72-108` | 1 ticket + 1 map entry per shell forever; O(tickets×chunks) lookups |
+| PERF-2 | `isShellAlreadyRegistered` is `containsValue` on a `HashMultimap` | `ShellHandler.java:54-56` | ✅ **Fixed (batch 2)** — identity set, O(1) |
+| PERF-3 | Chunk ticket requested *before* the `allowChunkLoading` check, then defeated by reflection | `ChunkLoadHandler.java:72-108` | ✅ **Fixed (batch 2)** — early return, reflection deleted |
 | PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ~1–5 µs/treadmill/tick; 200 treadmills ≈ 1–2 % of a tick |
 | PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ~1,600 TE lookups/tick for a 100-shell base |
 | PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | Several KB per state flip to every tracking client |

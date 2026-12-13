@@ -15,8 +15,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.EnumMap;
 
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
@@ -33,6 +35,7 @@ import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
+import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 
 import org.junit.After;
@@ -371,6 +374,110 @@ public class EventHandlerTest {
         assertSame(shell, ShellHandler.syncInProgress.get("Alice"));
     }
 
+    @Test
+    public void livingDeathIsCanceledWhenAShellIsAvailable() {
+        NBTTagCompound data = new NBTTagCompound();
+        EntityPlayerMP player = player("Alice", data, 1.0D, 64.0D, 1.0D, 0, world);
+        TileEntityDualVertical shell = storage(world, 9, 64, 9, "Alice", false);
+
+        LivingDeathEvent event = new CancelableLivingDeathEvent(player, mock(DamageSource.class));
+        handler.onLivingDeath(event);
+
+        assertTrue("the death must be canceled so the dying body does not drop its inventory", event.isCanceled());
+        assertEquals(120, shell.resyncPlayer);
+        assertSame(shell, ShellHandler.syncInProgress.get("Alice"));
+        assertTrue(data.getBoolean("isDeathSyncing"));
+    }
+
+    @Test
+    public void livingDeathIsNotCanceledWithoutAShell() {
+        NBTTagCompound data = new NBTTagCompound();
+        EntityPlayerMP player = player("Alice", data, 1.0D, 64.0D, 1.0D, 0, world);
+
+        LivingDeathEvent event = new LivingDeathEvent(player, mock(DamageSource.class));
+        handler.onLivingDeath(event);
+
+        assertFalse(event.isCanceled());
+        verify(player, never()).setHealth(anyFloat());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void livingDeathIsNotCanceledWhenTheOverrideIsDisabled() {
+        when(config.getSessionInt("overrideDeathIfThereAreAvailableShells")).thenReturn(0);
+
+        EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+        storage(world, 9, 64, 9, "Alice", false);
+
+        LivingDeathEvent event = new LivingDeathEvent(player, mock(DamageSource.class));
+        handler.onLivingDeath(event);
+
+        assertFalse(event.isCanceled());
+        verify(player, never()).setHealth(anyFloat());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    // ------------------------------------------------------------------ onPlayerDrops
+
+    @Test
+    public void playerDropsAreCanceledWhileDeathSyncing() {
+        NBTTagCompound data = new NBTTagCompound();
+        data.setBoolean("isDeathSyncing", true);
+        EntityPlayerMP player = player("Alice", data, 0.0D, 64.0D, 0.0D, 0, world);
+
+        PlayerDropsEvent event = cancelablePlayerDrops(player);
+        handler.onPlayerDrops(event);
+
+        assertTrue("the dying body must not drop the inventory that the shell snapshot restores", event.isCanceled());
+    }
+
+    @Test
+    public void playerDropsOnAnUntransformedEventDoNotThrow() {
+        NBTTagCompound data = new NBTTagCompound();
+        data.setBoolean("isDeathSyncing", true);
+        EntityPlayerMP player = player("Alice", data, 0.0D, 64.0D, 0.0D, 0, world);
+
+        PlayerDropsEvent event = playerDrops(player);
+        handler.onPlayerDrops(event);
+
+        assertFalse(
+            "without FML's transformer the event reports itself as not cancelable, so the handler must not throw",
+            event.isCanceled());
+    }
+
+    @Test
+    public void playerDropsAreCanceledWhileASyncIsInProgress() {
+        EntityPlayerMP player = player("Alice", new NBTTagCompound(), 0.0D, 64.0D, 0.0D, 0, world);
+        ShellHandler.syncInProgress.put("Alice", mock(TileEntityDualVertical.class));
+
+        PlayerDropsEvent event = cancelablePlayerDrops(player);
+        handler.onPlayerDrops(event);
+
+        assertTrue(event.isCanceled());
+    }
+
+    @Test
+    public void playerDropsAreNotCanceledForAnUnrelatedPlayer() {
+        EntityPlayerMP player = player("Alice", new NBTTagCompound(), 0.0D, 64.0D, 0.0D, 0, world);
+
+        PlayerDropsEvent event = playerDrops(player);
+        handler.onPlayerDrops(event);
+
+        assertFalse(event.isCanceled());
+    }
+
+    @Test
+    public void playerDropsAreNotCanceledForANonPlayerEntity() {
+        EntityPlayer player = mock(EntityPlayer.class);
+        when(player.getCommandSenderName()).thenReturn("Alice");
+        when(player.getEntityData()).thenReturn(new NBTTagCompound());
+
+        PlayerDropsEvent event = playerDrops(player);
+        handler.onPlayerDrops(event);
+
+        assertFalse(event.isCanceled());
+    }
+
     // ------------------------------------------------------------------ onEntityHurt / onEntityAttacked
 
     @Test
@@ -652,6 +759,43 @@ public class EventHandlerTest {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static PlayerDropsEvent playerDrops(EntityPlayer player) {
+        return new PlayerDropsEvent(player, DamageSource.outOfWorld, new ArrayList<EntityItem>(), false);
+    }
+
+    private static PlayerDropsEvent cancelablePlayerDrops(EntityPlayer player) {
+        return new CancelablePlayerDropsEvent(player);
+    }
+
+    /**
+     * FML's event transformer rewrites {@code @Cancelable} event classes so {@code isCancelable()} returns true. Unit
+     * tests run without that transformer, so a cancellation assertion needs a subclass that reports cancelable
+     * explicitly; these two types exercise that contract.
+     */
+    private static final class CancelableLivingDeathEvent extends LivingDeathEvent {
+
+        private CancelableLivingDeathEvent(net.minecraft.entity.EntityLivingBase entity, DamageSource source) {
+            super(entity, source);
+        }
+
+        @Override
+        public boolean isCancelable() {
+            return true;
+        }
+    }
+
+    private static final class CancelablePlayerDropsEvent extends PlayerDropsEvent {
+
+        private CancelablePlayerDropsEvent(EntityPlayer player) {
+            super(player, DamageSource.outOfWorld, new ArrayList<EntityItem>(), false);
+        }
+
+        @Override
+        public boolean isCancelable() {
+            return true;
+        }
+    }
 
     private static LivingHurtEvent hurtEvent(EntityPlayerMP player, DamageSource source) {
         LivingHurtEvent event = mock(LivingHurtEvent.class);

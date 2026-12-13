@@ -15,6 +15,7 @@ import net.minecraft.server.management.ItemInWorldManager;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings.GameType;
 
@@ -190,35 +191,31 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
                         if (!this.getPlayerNBT()
                             .hasKey("Inventory")) {
                             NBTTagCompound tag = new NBTTagCompound();
-                            boolean keepInv = this.worldObj.getGameRules()
-                                .getGameRuleBooleanValue("keepInventory");
-                            this.worldObj.getGameRules()
-                                .setOrCreateGameRule("keepInventory", "false");
-                            EntityPlayerMP dummy = new EntityPlayerMP(
-                                FMLCommonHandler.instance()
-                                    .getMinecraftServerInstance(),
-                                FMLCommonHandler.instance()
-                                    .getMinecraftServerInstance()
-                                    .worldServerForDimension(player.dimension),
-                                EntityHelperBase.getSimpleGameProfileFromName(player.getCommandSenderName()),
-                                new ItemInWorldManager(
+                            withKeepInventoryDisabled(this.worldObj, () -> {
+                                EntityPlayerMP dummy = new EntityPlayerMP(
+                                    FMLCommonHandler.instance()
+                                        .getMinecraftServerInstance(),
                                     FMLCommonHandler.instance()
                                         .getMinecraftServerInstance()
-                                        .worldServerForDimension(player.dimension)));
-                            dummy.playerNetServerHandler = player.playerNetServerHandler;
-                            dummy.setLocationAndAngles(
-                                this.xCoord + 0.5,
-                                this.yCoord,
-                                this.zCoord + 0.5,
-                                (this.face - 2) * 90.0F,
-                                0.0F);
-                            dummy.fallDistance = 0.0F;
-                            dummy.clonePlayer(player, false);
-                            dummy.dimension = player.dimension;
-                            dummy.setEntityId(player.getEntityId());
-                            this.worldObj.getGameRules()
-                                .setOrCreateGameRule("keepInventory", keepInv ? "true" : "false");
-                            dummy.writeToNBT(tag);
+                                        .worldServerForDimension(player.dimension),
+                                    EntityHelperBase.getSimpleGameProfileFromName(player.getCommandSenderName()),
+                                    new ItemInWorldManager(
+                                        FMLCommonHandler.instance()
+                                            .getMinecraftServerInstance()
+                                            .worldServerForDimension(player.dimension)));
+                                dummy.playerNetServerHandler = player.playerNetServerHandler;
+                                dummy.setLocationAndAngles(
+                                    this.xCoord + 0.5,
+                                    this.yCoord,
+                                    this.zCoord + 0.5,
+                                    (this.face - 2) * 90.0F,
+                                    0.0F);
+                                dummy.fallDistance = 0.0F;
+                                dummy.clonePlayer(player, false);
+                                dummy.dimension = player.dimension;
+                                dummy.setEntityId(player.getEntityId());
+                                dummy.writeToNBT(tag);
+                            });
                             tag.setInteger(
                                 "sync_playerGameMode",
                                 player.theItemInWorldManager.getGameType()
@@ -302,6 +299,23 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         this.pair = scPair;
         this.top = isTop;
         this.face = placeYaw;
+    }
+
+    /**
+     * Runs {@code action} while the server-wide {@code keepInventory} gamerule is forced off, restoring the
+     * previous value even when the action throws.
+     */
+    static void withKeepInventoryDisabled(World world, Runnable action) {
+        boolean keepInventory = world.getGameRules()
+            .getGameRuleBooleanValue("keepInventory");
+        world.getGameRules()
+            .setOrCreateGameRule("keepInventory", "false");
+        try {
+            action.run();
+        } finally {
+            world.getGameRules()
+                .setOrCreateGameRule("keepInventory", keepInventory ? "true" : "false");
+        }
     }
 
     public float powerAmount() {

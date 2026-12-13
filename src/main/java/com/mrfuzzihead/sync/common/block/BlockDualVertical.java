@@ -57,6 +57,20 @@ public class BlockDualVertical extends BlockContainer {
         super(Material.iron);
     }
 
+    /**
+     * Runs {@code action} with the shared {@link DamageSource#outOfWorld} damage type swapped, restoring the
+     * previous type even when the action throws.
+     */
+    static void withDamageType(String damageType, Runnable action) {
+        String previous = DamageSource.outOfWorld.damageType;
+        DamageSource.outOfWorld.damageType = damageType;
+        try {
+            action.run();
+        } finally {
+            DamageSource.outOfWorld.damageType = previous;
+        }
+    }
+
     public TileEntity createNewTileEntity(World world, int i) {
         return new TileEntityShellConstructor();
     }
@@ -122,12 +136,11 @@ public class BlockDualVertical extends BlockContainer {
 
                     shellConstructor.setPlayerName(player.getCommandSenderName());
                     if (!world.isRemote && !player.capabilities.isCreativeMode) {
-                        String name = DamageSource.outOfWorld.damageType;
-                        DamageSource.outOfWorld.damageType = "shellConstruct";
-                        player.attackEntityFrom(
-                            DamageSource.outOfWorld,
-                            Sync.config.getInt("damageGivenOnShellConstruction"));
-                        DamageSource.outOfWorld.damageType = name;
+                        withDamageType(
+                            "shellConstruct",
+                            () -> player.attackEntityFrom(
+                                DamageSource.outOfWorld,
+                                Sync.config.getInt("damageGivenOnShellConstruction")));
                     }
 
                     world.markBlockForUpdate(shellConstructor.xCoord, shellConstructor.yCoord, shellConstructor.zCoord);
@@ -578,10 +591,9 @@ public class BlockDualVertical extends BlockContainer {
                             .getConfigurationManager()
                             .func_152612_a(dualVertical.getPlayerName());
                         if (syncingPlayer != null) {
-                            String name = DamageSource.outOfWorld.damageType;
-                            DamageSource.outOfWorld.damageType = "syncFail";
-                            syncingPlayer.attackEntityFrom(DamageSource.outOfWorld, Float.MAX_VALUE);
-                            DamageSource.outOfWorld.damageType = name;
+                            withDamageType(
+                                "syncFail",
+                                () -> syncingPlayer.attackEntityFrom(DamageSource.outOfWorld, Float.MAX_VALUE));
                         }
                     }
                 }
@@ -638,9 +650,11 @@ public class BlockDualVertical extends BlockContainer {
         if (par1World.getTileEntity(par2, par3, par4) instanceof TileEntityDualVertical) {
             TileEntityDualVertical tileEntityDualVertical = (TileEntityDualVertical) par1World
                 .getTileEntity(par2, par3, par4);
-            return (int) Math.floor(
-                tileEntityDualVertical.getBuildProgress()
-                    / (Sync.config.getSessionInt("shellConstructionPowerRequirement") / 15));
+            float progress = tileEntityDualVertical.getBuildProgress();
+            int requirement = Sync.config.getSessionInt("shellConstructionPowerRequirement");
+            int steps = Math.max(1, requirement / 15);
+            int signal = (int) Math.floor(progress / steps);
+            return Math.max(0, Math.min(15, signal));
         } else {
             return 0;
         }

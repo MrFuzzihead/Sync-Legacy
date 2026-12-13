@@ -13,9 +13,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.nbt.NBTTagCompound;
@@ -47,11 +50,14 @@ public class TileEntityTreadmillTest {
 
     private Config config;
 
+    private HashMap<Class, Integer> previousTreadmillEntityMap;
+
     private World world;
 
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
+        this.previousTreadmillEntityMap = new HashMap<Class, Integer>(Sync.treadmillEntityHashMap);
         this.config = mock(Config.class);
         when(this.config.getInt("ratioRF")).thenReturn(100);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
@@ -65,6 +71,9 @@ public class TileEntityTreadmillTest {
     public void tearDown() {
         Sync.config = this.previousConfig;
         Sync.treadmillEntityHashMap.clear();
+        if (this.previousTreadmillEntityMap != null) {
+            Sync.treadmillEntityHashMap.putAll(this.previousTreadmillEntityMap);
+        }
     }
 
     private static void registerTileEntityMapping() {
@@ -435,6 +444,7 @@ public class TileEntityTreadmillTest {
         this.world.rand = new Random(0L);
         when(this.world.getWorldTime()).thenReturn(27L);
         EntityPig pig = createPig(10.5, 64.175, 11.0);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
         when(this.world.getEntityByID(7)).thenReturn(pig);
         TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
         treadmill.latchedEntId = 7;
@@ -444,5 +454,82 @@ public class TileEntityTreadmillTest {
         assertEquals(pig, treadmill.latchedEnt);
         assertEquals(pig.getHealth(), treadmill.latchedHealth, 0.0F);
         assertEquals(1, treadmill.timeRunning);
+    }
+
+    @Test
+    public void powerOutputIsZeroForAnUnregisteredLatchedEntity() {
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        Sync.treadmillEntityHashMap.put(EntityWolf.class, 4);
+        TileEntityTreadmill treadmill = createTreadmill(0, 0, 0, 0);
+        // Mockito's generated subclass is never present in the registry, exactly like an unregistered mob class.
+        treadmill.latchedEnt = mock(EntityLiving.class);
+
+        assertEquals(0.0F, treadmill.powerOutput(), 0.0001F);
+    }
+
+    @Test
+    public void powerOutputStillUsesTheRegisteredPower() {
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        Sync.treadmillEntityHashMap.put(EntityWolf.class, 4);
+        TileEntityTreadmill treadmill = createTreadmill(0, 0, 0, 0);
+        treadmill.latchedEnt = createPig(0.5, 0.0, 0.5);
+
+        treadmill.timeRunning = 0;
+        assertEquals(2.0F, treadmill.powerOutput(), 0.0001F);
+
+        treadmill.timeRunning = 12000;
+        assertEquals(4.0F, treadmill.powerOutput(), 0.0001F);
+    }
+
+    @Test
+    public void rfPerTickReturnsZeroForANonPositiveRatio() {
+        assertEquals(0, TileEntityTreadmill.rfPerTick(10.0F, 0));
+        assertEquals(0, TileEntityTreadmill.rfPerTick(10.0F, -3));
+    }
+
+    @Test
+    public void rfPerTickScalesByTheRatio() {
+        assertEquals(5, TileEntityTreadmill.rfPerTick(10.0F, 2));
+        assertEquals(10, TileEntityTreadmill.rfPerTick(10.0F, 1));
+        assertEquals(3, TileEntityTreadmill.rfPerTick(10.0F, 3));
+        assertEquals(0, TileEntityTreadmill.rfPerTick(-10.0F, 2));
+    }
+
+    @Test
+    public void clientLatchIgnoresANonLivingEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        EntityItem item = new EntityItem(null);
+        item.setPosition(10.5, 64.175, 11.0);
+        when(this.world.getEntityByID(7)).thenReturn(item);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+        assertEquals(7, treadmill.latchedEntId);
+        assertEquals(0.0F, treadmill.latchedHealth, 0.0F);
+        assertEquals(0, treadmill.timeRunning);
+    }
+
+    @Test
+    public void clientLatchAcceptsAValidTamedEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        when(this.world.getEntityByID(7)).thenReturn(pig);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        assertEquals(pig, treadmill.latchedEnt);
+        assertEquals(pig.getHealth(), treadmill.latchedHealth, 0.0F);
+        assertEquals(10.5, pig.posX, 0.0001);
+        assertEquals(64.175, pig.posY, 0.0001);
     }
 }

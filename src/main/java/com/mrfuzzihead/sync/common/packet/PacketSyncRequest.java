@@ -75,8 +75,51 @@ public class PacketSyncRequest extends AbstractPacket {
             TileEntity oriTe = worldOri.getTileEntity(this.xCoord, this.yCoord, this.zCoord);
             TileEntity te = world.getTileEntity(this.shellPosX, this.shellPosY, this.shellPosZ);
             if (oriTe instanceof TileEntityDualVertical && te instanceof TileEntityDualVertical) {
-                TileEntityDualVertical originShell = (TileEntityDualVertical) oriTe;
-                TileEntityDualVertical targetShell = (TileEntityDualVertical) te;
+                if (!(player instanceof EntityPlayerMP)) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                TileEntityDualVertical originShell = bottomHalf((TileEntityDualVertical) oriTe);
+                TileEntityDualVertical targetShell = bottomHalf((TileEntityDualVertical) te);
+                if (originShell == null || targetShell == null) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                if (!(originShell instanceof TileEntityShellStorage)) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                if (player.dimension != this.dimID) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                if (player.getDistanceSq(this.xCoord + 0.5D, this.yCoord, this.zCoord + 0.5D) > 1.0D) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                if (originShell == targetShell) {
+                    refreshShellList(player);
+                    return;
+                }
+
+                if (this.dimID != this.shellDimID) {
+                    int allow = Sync.config.getSessionInt("allowCrossDimensional");
+                    if (allow == 0) {
+                        refreshShellList(player);
+                        return;
+                    }
+
+                    if (allow == 1 && (this.dimID == 1 || this.shellDimID == 1)) {
+                        refreshShellList(player);
+                        return;
+                    }
+                }
+
                 if (originShell.getPlayerName()
                     .equalsIgnoreCase(player.getCommandSenderName())
                     && targetShell.getPlayerName()
@@ -84,7 +127,7 @@ public class PacketSyncRequest extends AbstractPacket {
                     if (targetShell instanceof TileEntityShellConstructor) {
                         TileEntityShellConstructor sc = (TileEntityShellConstructor) targetShell;
                         if (sc.constructionProgress < Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
-                            ShellHandler.updatePlayerOfShells(player, null, true);
+                            refreshShellList(player);
                             return;
                         }
                     }
@@ -92,7 +135,7 @@ public class PacketSyncRequest extends AbstractPacket {
                     if (targetShell instanceof TileEntityShellStorage) {
                         TileEntityShellStorage ss = (TileEntityShellStorage) targetShell;
                         if (!ss.syncing) {
-                            ShellHandler.updatePlayerOfShells(player, null, true);
+                            refreshShellList(player);
                             return;
                         }
                     }
@@ -145,7 +188,29 @@ public class PacketSyncRequest extends AbstractPacket {
         }
 
         if (!valid) {
-            ShellHandler.updatePlayerOfShells(player, null, true);
+            refreshShellList(player);
         }
+    }
+
+    private static void refreshShellList(EntityPlayer player) {
+        ShellHandler.updatePlayerOfShells(player, null, true);
+    }
+
+    /**
+     * Resolves the requested tile entity to its bottom half. A request that addresses the top half of a placed shell
+     * is served by that half's pair, since only the bottom half runs resync work in
+     * {@link TileEntityDualVertical#updateEntity()}. Returns null when a top half has no usable pair.
+     */
+    private static TileEntityDualVertical bottomHalf(TileEntityDualVertical tile) {
+        if (!tile.top) {
+            return tile;
+        }
+
+        TileEntityDualVertical pair = tile.pair;
+        if (pair == null || pair.getClass() != tile.getClass()) {
+            return null;
+        }
+
+        return pair;
     }
 }

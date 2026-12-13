@@ -12,8 +12,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.World;
@@ -52,8 +54,7 @@ public class ShellHandlerTest {
 
     @Before
     public void setUp() {
-        ShellHandler.playerShells.clear();
-        ShellHandler.syncInProgress.clear();
+        ShellHandler.clear();
 
         originalLogger = Sync.logger;
         originalChannels = Sync.channels;
@@ -65,8 +66,7 @@ public class ShellHandlerTest {
 
     @After
     public void tearDown() {
-        ShellHandler.playerShells.clear();
-        ShellHandler.syncInProgress.clear();
+        ShellHandler.clear();
 
         Sync.logger = originalLogger;
         Sync.channels = originalChannels;
@@ -137,6 +137,73 @@ public class ShellHandlerTest {
             1,
             ShellHandler.playerShells.get(PLAYER_NAME)
                 .size());
+    }
+
+    @Test
+    public void registeredShellLookupDoesNotGrowOnRepeatedRegistration() {
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            chunkLoader.when(() -> ChunkLoadHandler.isAlreadyChunkLoaded(shell))
+                .thenReturn(false);
+
+            for (int i = 0; i < 100; i++) {
+                ShellHandler.addShell(PLAYER_NAME, shell, true);
+            }
+
+            chunkLoader.verify(() -> ChunkLoadHandler.addShellAsChunkloader(shell), times(1));
+        }
+
+        // The identity set makes isShellAlreadyRegistered O(1); these assertions pin the membership semantics that
+        // the lookup depends on rather than the data structure's timing.
+        assertEquals(
+            1,
+            ShellHandler.playerShells.get(PLAYER_NAME)
+                .size());
+        assertEquals(1, registeredShells().size());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void removeShellRemovesItFromTheIdentitySet() {
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+        ShellHandler.addShell(PLAYER_NAME, shell, false);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            ShellHandler.removeShell(PLAYER_NAME, shell);
+        }
+
+        assertFalse(ShellHandler.isShellAlreadyRegistered(shell));
+        assertTrue(registeredShells().isEmpty());
+    }
+
+    @Test
+    public void removeShellIsIdempotentForAnUnknownShell() {
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            ShellHandler.removeShell(PLAYER_NAME, shell);
+            ShellHandler.removeShell(PLAYER_NAME, shell);
+        }
+
+        assertTrue(registeredShells().isEmpty());
+    }
+
+    @Test
+    public void clearDropsEveryRegistryAndTheIdentitySet() {
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            ShellHandler.addShell(PLAYER_NAME, shell, false);
+        }
+
+        ShellHandler.syncInProgress.put(PLAYER_NAME, shell);
+
+        ShellHandler.clear();
+
+        assertTrue(ShellHandler.playerShells.isEmpty());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+        assertTrue(registeredShells().isEmpty());
     }
 
     @Test
@@ -358,6 +425,20 @@ public class ShellHandlerTest {
             ShellHandler.updatePlayerOfShellRemoval(player, top);
 
             packets.verify(() -> PacketHandler.sendToPlayer(any(), any(AbstractPacket.class), eq(player)), never());
+        }
+    }
+
+    /**
+     * The identity index is package-private in the production package, so the test reads it reflectively.
+     */
+    @SuppressWarnings("unchecked")
+    private static Set<TileEntityDualVertical> registeredShells() {
+        try {
+            Field field = ShellHandler.class.getDeclaredField("registeredShells");
+            field.setAccessible(true);
+            return (Set<TileEntityDualVertical>) field.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("ShellHandler.registeredShells is not readable", e);
         }
     }
 

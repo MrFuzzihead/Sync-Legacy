@@ -64,8 +64,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                     Entity ent = this.worldObj.getEntityByID(this.latchedEntId);
                     if (ent != null
                         && ent.getDistance(this.getMidCoord(0), this.yCoord + 0.175, this.getMidCoord(1)) < 7.0) {
-                        this.latchedEnt = (EntityLiving) ent;
-                        this.latchedHealth = this.latchedEnt.getHealth();
+                        this.tryLatch(ent);
                     }
                 } else {
                     AxisAlignedBB aabb = AxisAlignedBB
@@ -112,8 +111,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                 Entity ent = this.worldObj.getEntityByID(this.latchedEntId);
                 if (ent != null
                     && ent.getDistance(this.getMidCoord(0), this.yCoord + 0.175, this.getMidCoord(1)) < 3.0) {
-                    this.latchedEnt = (EntityLiving) ent;
-                    this.latchedHealth = this.latchedEnt.getHealth();
+                    this.tryLatch(ent);
                 }
             }
 
@@ -121,8 +119,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                 Entity ent = this.worldObj.getEntityByID(this.latchedEntId);
                 if (ent != null
                     && ent.getDistance(this.getMidCoord(0), this.yCoord + 0.175, this.getMidCoord(1)) < 7.0) {
-                    this.latchedEnt = (EntityLiving) ent;
-                    this.latchedHealth = this.latchedEnt.getHealth();
+                    this.tryLatch(ent);
                 }
             }
 
@@ -271,9 +268,36 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
         }
     }
 
+    /**
+     * Converts treadmill power into RF per tick, tolerating a zero (or negative) configured ratio instead of
+     * dividing into {@link Float#POSITIVE_INFINITY} and saturating the cast to {@link Integer#MAX_VALUE}.
+     */
+    public static int rfPerTick(float powerOutput, int ratioRf) {
+        if (ratioRf <= 0) {
+            return 0;
+        }
+
+        return Math.max((int) (powerOutput / ratioRf), 0);
+    }
+
+    /**
+     * Latches the given entity only when it is a living entity that is valid for a treadmill. On failure the latched
+     * entity is cleared while the persisted id is kept, so a later refresh can retry without throwing.
+     */
+    private boolean tryLatch(Entity ent) {
+        if (!(ent instanceof EntityLiving) || !isEntityValidForTreadmill(ent)) {
+            this.latchedEnt = null;
+            return false;
+        }
+
+        this.latchedEnt = (EntityLiving) ent;
+        this.latchedHealth = this.latchedEnt.getHealth();
+        return true;
+    }
+
     @Method(modid = "CoFHCore")
-    private void sendRFEnergyToNearbyDevices() {
-        float power = this.powerOutput() / Sync.config.getInt("ratioRF");
+    void sendRFEnergyToNearbyDevices() {
+        float power = rfPerTick(this.powerOutput(), Sync.config.getInt("ratioRF"));
         int handlerCount = 0;
         IEnergyHandler[] handlers = new IEnergyHandler[ForgeDirection.VALID_DIRECTIONS.length];
 
@@ -368,8 +392,12 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
         } else {
             float power = 0.0F;
             if (this.latchedEnt != null) {
-                power = Sync.treadmillEntityHashMap.get(this.latchedEnt.getClass())
-                    .intValue();
+                Integer registeredPower = Sync.treadmillEntityHashMap.get(this.latchedEnt.getClass());
+                if (registeredPower == null) {
+                    return 0.0F;
+                }
+
+                power = registeredPower.floatValue();
                 if (this.latchedEnt instanceof EntityTameable && ((EntityTameable) this.latchedEnt).isTamed()) {
                     power = power / 2.0F + power / 4.0F;
                 }

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -12,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -25,6 +28,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.PlayerCapabilities;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
 
@@ -463,6 +467,28 @@ public class BlockDualVerticalTest {
         return this.block.isSideSolid(this.world, 1, 2, 3, side);
     }
 
+    /**
+     * The seam is package-private in the production package, so the test reaches it reflectively.
+     */
+    private static void withDamageType(String damageType, Runnable action) {
+        try {
+            Method method = BlockDualVertical.class.getDeclaredMethod("withDamageType", String.class, Runnable.class);
+            method.setAccessible(true);
+            method.invoke(null, damageType, action);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException) {
+                throw (RuntimeException) cause;
+            }
+            if (cause instanceof Error) {
+                throw (Error) cause;
+            }
+            throw new AssertionError("unexpected checked exception from the seam", cause);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("BlockDualVertical.withDamageType is not callable", e);
+        }
+    }
+
     @Test
     public void isSideSolidIsFalseWithoutDualVerticalTileEntity() {
         when(this.world.getTileEntity(1, 2, 3)).thenReturn(null);
@@ -500,6 +526,53 @@ public class BlockDualVerticalTest {
 
         assertTrue(storage.occupied);
         verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    public void damageTypeIsRestoredWhenTheActionThrows() {
+        String previous = DamageSource.outOfWorld.damageType;
+        try {
+            try {
+                withDamageType("syncFail", () -> { throw new IllegalStateException("boom"); });
+                fail("the action exception must propagate");
+            } catch (IllegalStateException e) {
+                assertEquals("boom", e.getMessage());
+            }
+            assertEquals("the shared damage type must be restored", previous, DamageSource.outOfWorld.damageType);
+        } finally {
+            DamageSource.outOfWorld.damageType = previous;
+        }
+    }
+
+    @Test
+    public void comparatorSignalIsClampedWhenTheRequirementIsBelowFifteenSteps() {
+        when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(10);
+
+        TileEntityShellConstructor constructor = new TileEntityShellConstructor();
+        constructor.setWorldObj(this.world);
+        constructor.setPlayerName("Alice");
+        constructor.constructionProgress = 5.0F;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(constructor);
+
+        int signal = this.block.getComparatorInputOverride(this.world, 1, 2, 3, 0);
+        assertTrue("the signal must stay in the redstone range", signal >= 0 && signal <= 15);
+        assertFalse("a tiny requirement must not overflow the signal", signal == Integer.MAX_VALUE);
+
+        constructor.constructionProgress = 20.0F;
+        assertEquals(15, this.block.getComparatorInputOverride(this.world, 1, 2, 3, 0));
+    }
+
+    @Test
+    public void comparatorSignalScalesNormally() {
+        when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(150);
+
+        TileEntityShellConstructor constructor = new TileEntityShellConstructor();
+        constructor.setWorldObj(this.world);
+        constructor.setPlayerName("Alice");
+        constructor.constructionProgress = 75.0F;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(constructor);
+
+        assertEquals(7, this.block.getComparatorInputOverride(this.world, 1, 2, 3, 0));
     }
 
     @Test

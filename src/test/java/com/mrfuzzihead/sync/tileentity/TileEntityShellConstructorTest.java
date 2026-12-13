@@ -223,8 +223,9 @@ public class TileEntityShellConstructorTest {
     public void updateEntityAdvancesProgressByReceivedPowerAndClamps() {
         TileEntityShellConstructor tile = createTile(0, 64, 0);
         tile.setPlayerName("Alice");
-        // Pre-registering the shell keeps the chunk loader out of the update cycle.
-        ShellHandler.playerShells.put("Alice", tile);
+        // Pre-registering the shell keeps the chunk loader out of the update cycle. addShell(..., false) is the
+        // registry's own path, so the identity set stays in sync with the multimap.
+        ShellHandler.addShell("Alice", tile, false);
 
         setPowReceived(tile, 40);
         tile.updateEntity();
