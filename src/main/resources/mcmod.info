@@ -3,13 +3,16 @@
 	"modList": [{
 		"modid": "${modId}",
 		"name": "${modName}",
-		"description": "An example mod for Minecraft 1.7.10 with Forge focused on a stable setup.",
+		"description": "Sync mod, made for ModJam 3. Allows multiple player instances",
 		"version": "${modVersion}",
 		"mcversion": "${minecraftVersion}",
-		"url": "https://github.com/SinTh0r4s/MyMod",
-		"updateUrl": "",
-		"authorList": ["SinTho0r4s"],
-		"credits": "",
+		"url": "https://github.com/MrFuzzihead/Sync-Legacy",
+		"updateUrl": "https://github.com/MrFuzzihead/Sync-Legacy/releases/latest",
+		"authorList": [
+			"MrFuzzihead",
+			"iChun"
+		],
+		"credits": "iChun",
 		"logoFile": "",
 		"screenshots": [],
 		"parent": "",
