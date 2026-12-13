@@ -52,7 +52,6 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
     public boolean resync;
     public int resyncPlayer;
     public int canSavePlayer;
-    public static final int animationTime = 40;
     protected int powReceived;
     protected int rfIntake;
 

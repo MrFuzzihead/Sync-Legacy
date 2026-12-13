@@ -33,12 +33,6 @@ public class ModelPixel extends ModelBase {
                                 : (k == sizeZ - 1 ? sizeX + sizeZ + i - 1
                                     : (k > 0 && i < sizeX / 2 ? sizeX + sizeZ + sizeX + sizeZ - 3 - k
                                         : sizeX - 1 + k)));
-                        if (j == sizeY - 1 && i != 0 && i != sizeX - 1 && k != 0 && k != sizeZ - 1) {
-                            int var31 = sizeZ - k;
-                        } else {
-                            int var10000 = sizeZ + sizeY - j - 2;
-                        }
-
                         ModelRenderer pixel = new ModelRenderer(this, x, sizeZ + sizeY - j - 2);
                         this.modelHead[i + j * sizeX + k * sizeY * sizeX] = pixel;
                         pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
@@ -61,12 +55,6 @@ public class ModelPixel extends ModelBase {
                                 : (kx == var14 - 1 ? var10 + var14 + i - 1
                                     : (kx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kx
                                         : var10 - 1 + kx)));
-                        if (j == var12 - 1 && i != 0 && i != var10 - 1 && kx != 0 && kx != var14 - 1) {
-                            int var33 = var14 - kx;
-                        } else {
-                            int var32 = var14 + var12 - j - 2;
-                        }
-
                         ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
                         this.modelBody[i + j * var10 + kx * var12 * var10] = pixel;
                         pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
@@ -89,12 +77,6 @@ public class ModelPixel extends ModelBase {
                                 : (kxx == var14 - 1 ? var10 + var14 + i - 1
                                     : (kxx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kxx
                                         : var10 - 1 + kxx)));
-                        if (j == var12 - 1 && i != 0 && i != var10 - 1 && kxx != 0 && kxx != var14 - 1) {
-                            int var35 = var14 - kxx;
-                        } else {
-                            int var34 = var14 + var12 - j - 2;
-                        }
-
                         ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
                         this.modelLimb[i + j * var10 + kxx * var12 * var10] = pixel;
                         pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
@@ -113,12 +95,6 @@ public class ModelPixel extends ModelBase {
                                 : (kxxx == var14 - 1 ? var10 + var14 + i - 1
                                     : (kxxx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kxxx
                                         : var10 - 1 + kxxx)));
-                        if (j == var12 - 1 && i != 0 && i != var10 - 1 && kxxx != 0 && kxxx != var14 - 1) {
-                            int var37 = var14 - kxxx;
-                        } else {
-                            int var36 = var14 + var12 - j - 2;
-                        }
-
                         ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
                         pixel.mirror = true;
                         this.modelLimbMirrored[i + j * var10 + kxxx * var12 * var10] = pixel;

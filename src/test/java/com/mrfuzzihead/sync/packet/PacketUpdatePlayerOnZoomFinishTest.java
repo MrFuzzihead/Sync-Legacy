@@ -24,6 +24,7 @@ import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.packet.PacketUpdatePlayerOnZoomFinish;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
@@ -63,6 +64,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
 
     @After
     public void closeStaticEntryPoints() {
+        ServerTaskQueue.clear();
         shellHandler.close();
         fml.close();
     }
@@ -102,6 +104,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
     @Test
     public void nullPlayerIsIgnored() {
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, null);
+        ServerTaskQueue.drain();
 
         verify(configurationManager, never()).syncPlayerInventory(any(EntityPlayerMP.class));
     }
@@ -112,6 +115,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
         ShellHandler.syncInProgress.put(PLAYER_NAME, mock(TileEntityDualVertical.class));
 
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyNoInteractions(player);
         verify(configurationManager, never()).syncPlayerInventory(any(EntityPlayerMP.class));
@@ -123,6 +127,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
         EntityPlayerMP player = mockPlayer();
 
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verify(player, never()).setLocationAndAngles(anyDouble(), anyDouble(), anyDouble(), anyFloat(), anyFloat());
         verify(configurationManager, never()).syncPlayerInventory(any(EntityPlayerMP.class));
@@ -140,6 +145,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
         ShellHandler.syncInProgress.put(PLAYER_NAME, target);
 
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verify(player).setLocationAndAngles(10.5D, 64.0D, 20.5D, 0.0F, 0.0F);
         verify(player, never()).setLocationAndAngles(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F);
@@ -156,6 +162,7 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
         ShellHandler.syncInProgress.put(PLAYER_NAME, target);
 
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verify(player, never()).setLocationAndAngles(anyDouble(), anyDouble(), anyDouble(), anyFloat(), anyFloat());
         verify(configurationManager).syncPlayerInventory(player);
@@ -171,12 +178,51 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
         ShellHandler.syncInProgress.put(PLAYER_NAME, target);
 
         packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         // The origin's world is only null-checked; its coordinates still win over the packet.
         verify(player).setLocationAndAngles(3.5D, 40.0D, 7.5D, 90.0F, 0.0F);
         verify(player, never()).setLocationAndAngles(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F);
         verify(configurationManager).syncPlayerInventory(player);
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true));
+    }
+
+    @Test
+    public void serverBoundPacketIsQueuedAndRunsOnDrain() {
+        EntityPlayerMP player = mockPlayer();
+        TileEntityDualVertical origin = mockOrigin(mockWorld(0, "Overworld"), 10, 64, 20, 2);
+        TileEntityDualVertical target = mock(TileEntityDualVertical.class);
+        target.resyncOrigin = origin;
+        ShellHandler.syncInProgress.put(PLAYER_NAME, target);
+
+        packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+
+        // No position change before the drain: the teleport waits for the server tick.
+        verify(player, never()).setLocationAndAngles(anyDouble(), anyDouble(), anyDouble(), anyFloat(), anyFloat());
+        verify(configurationManager, never()).syncPlayerInventory(any(EntityPlayerMP.class));
+
+        ServerTaskQueue.drain();
+
+        verify(player).setLocationAndAngles(10.5D, 64.0D, 20.5D, 0.0F, 0.0F);
+        verify(configurationManager).syncPlayerInventory(player);
+        shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true));
+    }
+
+    @Test
+    public void clientSideExecutionIsInert() {
+        EntityPlayerMP player = mockPlayer();
+        TileEntityDualVertical origin = mockOrigin(mockWorld(0, "Overworld"), 10, 64, 20, 2);
+        TileEntityDualVertical target = mock(TileEntityDualVertical.class);
+        target.resyncOrigin = origin;
+        ShellHandler.syncInProgress.put(PLAYER_NAME, target);
+
+        packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.CLIENT, player);
+        // Draining proves nothing was queued: a queued task would apply the teleport here.
+        ServerTaskQueue.drain();
+
+        verify(player, never()).setLocationAndAngles(anyDouble(), anyDouble(), anyDouble(), anyFloat(), anyFloat());
+        verify(configurationManager, never()).syncPlayerInventory(any(EntityPlayerMP.class));
+        shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), never());
     }
 
     private PacketUpdatePlayerOnZoomFinish packet(double posX, double posY, double posZ, float yaw, float pitch) {

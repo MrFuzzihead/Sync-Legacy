@@ -34,6 +34,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.api.SyncStartEvent;
+import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSyncRequest;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
@@ -102,6 +103,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
 
     @After
     public void closeStaticEntryPoints() {
+        ServerTaskQueue.clear();
         swapEventBus(originalEventBus);
         shellHandler.close();
         packetHandler.close();
@@ -149,6 +151,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
             .thenReturn(null);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -163,6 +166,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
             .thenReturn(null);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -176,6 +180,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         when(shellWorld.getTileEntity(4, 5, 6)).thenReturn(null);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -190,6 +195,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -205,6 +211,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -219,6 +226,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -239,6 +247,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -254,6 +263,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
         assertEquals(1, sentToPlayer.size());
@@ -274,6 +284,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         when(target.getPlayerNBT()).thenReturn(new NBTTagCompound());
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         ArgumentCaptor<SyncStartEvent> eventCaptor = ArgumentCaptor.forClass(SyncStartEvent.class);
         verify(eventBus).post(eventCaptor.capture());
@@ -339,6 +350,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -358,6 +370,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -377,6 +390,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -396,6 +410,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verify(player).getDistanceSq(1.5D, 2.0D, 3.5D);
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
@@ -422,6 +437,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(originTop, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
         verify(originBottom).setPlayerName(PLAYER_NAME);
@@ -458,6 +474,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, targetTop);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
         assertEquals(120, targetBottom.resyncPlayer);
@@ -484,6 +501,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(originTop, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
@@ -502,6 +520,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         when(originWorld.getTileEntity(4, 5, 6)).thenReturn(origin);
 
         sameDimensionRequest().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -521,6 +540,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -539,6 +559,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         verifyShellRefresh(player);
         verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
@@ -557,6 +578,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         wireTiles(origin, target);
 
         request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
         assertEquals(1, sentToPlayer.size());
@@ -575,12 +597,57 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         when(originWorld.getTileEntity(4, 5, 6)).thenReturn(target);
 
         sameDimensionRequest().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
 
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
         assertEquals(1, sentToPlayer.size());
         assertEquals(1, sentToAll.size());
         assertEquals(120, target.resyncPlayer);
         assertSame(target, ShellHandler.syncInProgress.get(PLAYER_NAME));
+    }
+
+    @Test
+    public void serverBoundRequestIsQueuedAndRunsOnDrain() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        request().execute(Side.SERVER, player);
+
+        // Nothing has happened yet: the world writes are waiting for the server tick.
+        assertEquals(0, target.resyncPlayer);
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+
+        ServerTaskQueue.drain();
+
+        assertEquals(120, target.resyncPlayer);
+        assertEquals(1, sentToPlayer.size());
+        assertEquals(1, sentToAll.size());
+        assertSame(target, ShellHandler.syncInProgress.get(PLAYER_NAME));
+    }
+
+    @Test
+    public void clientSideExecutionIsInert() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        request().execute(Side.CLIENT, player);
+        // Draining proves nothing was queued: a queued task would apply the transfer here.
+        ServerTaskQueue.drain();
+
+        assertEquals(0, target.resyncPlayer);
+        assertEquals(0, origin.canSavePlayer);
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+        shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), Mockito.times(0));
     }
 
     private PacketSyncRequest request() {

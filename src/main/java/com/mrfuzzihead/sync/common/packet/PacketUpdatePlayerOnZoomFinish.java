@@ -3,6 +3,7 @@ package com.mrfuzzihead.sync.common.packet;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 
+import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 
@@ -49,6 +50,14 @@ public class PacketUpdatePlayerOnZoomFinish extends AbstractPacket {
     }
 
     public void execute(Side side, EntityPlayer player) {
+        // iChunUtil executes packets on the netty thread; the queue moves the world writes to the server tick.
+        if (side == Side.SERVER) {
+            ServerTaskQueue.enqueue(() -> executeOnServer(player));
+        }
+        // This packet is server-bound only, so the client branch is deliberately inert.
+    }
+
+    private void executeOnServer(EntityPlayer player) {
         if (!(player instanceof EntityPlayerMP)) {
             return;
         }

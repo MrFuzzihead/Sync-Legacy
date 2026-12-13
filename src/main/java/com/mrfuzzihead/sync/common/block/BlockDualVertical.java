@@ -538,23 +538,20 @@ public class BlockDualVertical extends BlockContainer {
                             }
                         }
 
-                        EnumMap var28 = Sync.channels;
-                        PacketShellDeath var29 = new PacketShellDeath(
+                        EnumMap channels = Sync.channels;
+                        PacketShellDeath packet = new PacketShellDeath(
                             dualVerticalBottom.xCoord,
                             dualVerticalBottom.yCoord,
                             dualVerticalBottom.zCoord,
                             dualVerticalBottom.face);
-                        double var30 = dualVerticalBottom.xCoord;
-                        double var31 = dualVerticalBottom.yCoord;
-                        double var32 = dualVerticalBottom.zCoord;
                         PacketHandler.sendToAllAround(
-                            var28,
-                            var29,
+                            channels,
+                            packet,
                             new TargetPoint(
                                 dualVertical.getWorldObj().provider.dimensionId,
-                                var30,
-                                var31,
-                                var32,
+                                dualVerticalBottom.xCoord,
+                                dualVerticalBottom.yCoord,
+                                dualVerticalBottom.zCoord,
                                 64.0));
                     } else if (dualVerticalBottom instanceof TileEntityShellConstructor) {
                         TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) dualVerticalBottom;
@@ -562,23 +559,20 @@ public class BlockDualVertical extends BlockContainer {
                             .equalsIgnoreCase("")
                             && shellConstructor.constructionProgress
                                 >= Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
-                            EnumMap var10000 = Sync.channels;
-                            PacketShellDeath var10001 = new PacketShellDeath(
+                            EnumMap channels = Sync.channels;
+                            PacketShellDeath packet = new PacketShellDeath(
                                 dualVerticalBottom.xCoord,
                                 dualVerticalBottom.yCoord,
                                 dualVerticalBottom.zCoord,
                                 dualVerticalBottom.face);
-                            double var10005 = dualVerticalBottom.xCoord;
-                            double var10006 = dualVerticalBottom.yCoord;
-                            double var10007 = dualVerticalBottom.zCoord;
                             PacketHandler.sendToAllAround(
-                                var10000,
-                                var10001,
+                                channels,
+                                packet,
                                 new TargetPoint(
                                     dualVertical.getWorldObj().provider.dimensionId,
-                                    var10005,
-                                    var10006,
-                                    var10007,
+                                    dualVerticalBottom.xCoord,
+                                    dualVerticalBottom.yCoord,
+                                    dualVerticalBottom.zCoord,
                                     64.0));
                         }
                     }

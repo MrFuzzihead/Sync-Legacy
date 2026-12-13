@@ -39,7 +39,7 @@ finding depends on framework behavior (FML 1.7.10, iChunUtil), the resolved depe
 | 6 | **SEC-3** The server never enforces `allowCrossDimensional`, the End restriction, or proximity on a manual sync — all of it is client-side policy | High | S | ✅ Batch 2 |
 | 7 | **ARCH-1** Waila and AE2 IMC payloads still name the pre-port packages (`sync.client.…`, `sync.common.…`), so both integrations are dead | High | S | ✅ Batch 1 |
 | 8 | **ARCH-2** The README-documented treadmill IMC targets `"Sync"` while the modid is `"sync"`; FML IMC is case-sensitive, so third-party registration never arrives | High | S | ✅ Batch 1 |
-| 9 | **BUG-3** All packet handlers execute on the netty thread (iChunUtil has no main-thread hop) and mutate tile entities, players and world state from there | High | M | ⏳ Batch 3 |
+| 9 | **BUG-3** All packet handlers execute on the netty thread (iChunUtil has no main-thread hop) and mutate tile entities, players and world state from there | High | M | ✅ Batch 3 |
 | 10 | **PERF-2** `ShellHandler.isShellAlreadyRegistered` is an O(S) multimap scan called every tick per block, and every treadmill runs an entity AABB query per tick even when idle | Medium‑High | S/M | ✅ Batch 2 (registry half; treadmill AABB still open) |
 
 ### 0.2 What is actually healthy (do not "fix" these)
@@ -70,8 +70,10 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 |---|---|---|---|---|
 | 1 | SEC-1, SEC-2, BUG-1, BUG-2, BUG-9, BUG-10, PERF-1, REF-8, ARCH-1, ARCH-2, ARCH-5 (validation half) | ✅ complete | `spotlessCheck`, `check`, 289 tests | 62.4 % line / 47.2 % branch |
 | 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | ✅ complete | `spotlessCheck`, `check`, 325 tests | 64.2 % line / 49.3 % branch |
-| 3 | BUG-3, REF-1…REF-7, REF-9…REF-19, PERF-4, PERF-5 | planned | — | — |
-| 4 | Test-coverage phases 1–3 (resync/storage state machines, gameTest step queue, harness upgrades) | planned | — | — |
+| 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
+| 4 | PERF-4, PERF-5, REF-7, REF-9, REF-10, REF-11, REF-12, REF-13, REF-14, REF-15, REF-17…REF-22 | planned | — | — |
+| 5 | Test-coverage phases 1–3 (resync/storage state machines, gameTest step queue, harness upgrades) | planned | — | — |
+
 
 ### Batch 1 — what actually changed
 
@@ -112,6 +114,24 @@ LaunchClassLoader. In a plain-JVM unit test the raw event throws
 with `event.isCancelable()`, and the tests use a small subclass that reports cancelable explicitly. Never call
 `setCanceled` unguarded in code that may also run outside a Forge launch.
 
+### Batch 3 — what actually changed
+
+| Item | Change | Tests |
+|---|---|---|
+| BUG-3 | New `common/core/ServerTaskQueue` (a `ConcurrentLinkedQueue` drained at `ServerTickEvent` START, FIFO, per-task `Throwable` isolation, re-entry guard). `PacketSyncRequest` and `PacketUpdatePlayerOnZoomFinish` enqueue their body, so world writes happen on the server thread. `ServerTaskQueue.clear()` runs on server stop. | +5 `ServerTaskQueueTest`, +1 `EventHandlerTest`, +2 per packet suite, 27 `drain()` insertions |
+| REF-1 | Deleted unused `TileEntityDualVertical.animationTime`. | existing suite |
+| REF-2 | Deleted unused `ModelShellStorage.renderPlayer` and its `Minecraft` import. | existing suite |
+| REF-3 | Deleted four dead write-only local blocks in `ModelPixel`; pixel geometry verified unchanged by diff. | existing suite |
+| REF-4 | Deleted the empty `Sync.serverAboutToStart` handler and its import. | existing suite |
+| REF-5 | Deleted the duplicate `TileEntityShellConstructor.setup` override. | existing suite |
+| REF-6 | Deleted two redundant `resync = true` assignments (the base already sets it). | existing `readFromNBT` tests |
+| REF-16 | Renamed the decompiler locals in `BlockDualVertical.breakBlock` (`var28`/`var29`/`var30…` → `channels`/`packet`/coordinates); packet type, dimension and 64-block radius unchanged. | existing `breakBlock` tests |
+| REF-23 | `ModelTreadmill.foorFront` → `footFront` (8 references). | existing suite |
+
+**Design note for BUG-3:** 1.7.10 has no `MinecraftServer.addScheduledTask` / `func_152344_a` /
+`isCallingFromMinecraftThread` (verified in the patched sources), so a tick-drained queue is the only supported hop.
+The queue adds at most one tick of latency to a sync request, which the client's 60-tick zoom absorbs.
+
 ---
 
 ## 1. Correctness bugs
@@ -122,7 +142,7 @@ Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior 
 |---|---|---|---|
 | BUG-1 | High | ✅ **Fixed (batch 1)** — owner and inventory are persisted unconditionally | `common/tileentity/TileEntityDualVertical.java:343-353` |
 | BUG-2 | High | ✅ **Fixed (batch 1)** — single-pass filter in `RadialMenuSelection` | `client/core/TickHandlerClient.java:324-341`, `common/core/EventHandler.java:84-101` |
-| BUG-3 | High | Packet handlers run on the netty I/O thread and mutate world/player state there | all of `common/packet/*` + iChunUtil `ChannelHandler$PacketExecuter` |
+| BUG-3 | High | ✅ **Fixed (batch 3)** — server-bound packets are queued and drained at `ServerTickEvent` START | `ServerTaskQueue` + the two server-bound packets |
 | BUG-4 | Medium | ✅ **Fixed (batch 2)** — death is canceled when a shell is queued, and player drops are suppressed while syncing | `common/core/EventHandler.java:282-320` |
 | BUG-5 | Medium | ✅ **Fixed (batch 2)** — `withKeepInventoryDisabled` restores the rule in `finally` | `TileEntityDualVertical.java:190-220` |
 | BUG-6 | Medium | ✅ **Fixed (batch 2)** — `withDamageType` restores the static damage type in `finally` | `BlockDualVertical.java:125-130`, `:581-584` |
@@ -176,7 +196,7 @@ The second condition is the origin storage, which is always one of the player's 
 
 **Fix:** one pass, at most one removal per index (`i--` already handles the shift), or build the filtered list once per packet instead of once per frame (PERF-7).
 
-### BUG-3 — packet handlers execute off the server thread ✅ (framework), ⚠️ (symptom severity)
+### BUG-3 — packet handlers execute off the server thread ✅ **FIXED (batch 3)**
 
 Verified in the resolved `iChunUtil-229060-2338149.jar`:
 
@@ -382,12 +402,12 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 
 | ID | Item | Location | Verification |
 |---|---|---|---|
-| REF-1 | `animationTime` constant, never read | `TileEntityDualVertical.java:54` | `grep -rn "animationTime" src` → 1 hit (declaration) |
-| REF-2 | `ModelShellStorage.renderPlayer(float,float)` — zero callers, not a `ModelBase` override | `client/model/ModelShellStorage.java:329` | only `renderPlayer` call is `ModelPixel` via `RenderShellDestruction:126` |
-| REF-3 | Four `if`/`else` blocks computing write-only locals (`var31`, `var10000`, …) | `client/model/ModelPixel.java:36-40, 64-68, 92-96, 116-120` | 8 declarations, 0 reads |
-| REF-4 | Empty `serverAboutToStart` handler and its only import | `common/Sync.java:230` | 1 hit |
-| REF-5 | Duplicate `setup` override, character-identical to the base | `TileEntityShellConstructor.java:110-115` | 3 `void setup` declarations; body identical |
-| REF-6 | Redundant `this.resync = true` after `super.readFromNBT` | `TileEntityShellConstructor.java:138`, `TileEntityShellStorage.java:185` | base already sets it at `TileEntityDualVertical.java:365` |
+| REF-1 | `animationTime` constant, never read | `TileEntityDualVertical.java:54` | ✅ **Deleted (batch 3)** |
+| REF-2 | `ModelShellStorage.renderPlayer(float,float)` — zero callers, not a `ModelBase` override | `client/model/ModelShellStorage.java:329` | ✅ **Deleted (batch 3)** |
+| REF-3 | Four `if`/`else` blocks computing write-only locals (`var31`, `var10000`, …) | `client/model/ModelPixel.java:36-40, 64-68, 92-96, 116-120` | ✅ **Deleted (batch 3)** |
+| REF-4 | Empty `serverAboutToStart` handler and its only import | `common/Sync.java:230` | ✅ **Deleted (batch 3)** |
+| REF-5 | Duplicate `setup` override, character-identical to the base | `TileEntityShellConstructor.java:110-115` | ✅ **Deleted (batch 3)** |
+| REF-6 | Redundant `this.resync = true` after `super.readFromNBT` | `TileEntityShellConstructor.java:138`, `TileEntityShellStorage.java:185` | ✅ **Deleted (batch 3)** |
 
 The following were checked and are **not** dead, so nobody deletes them: `TeleporterShell.dimension` (asserted by tests), `CommonProxy.initTickHandlers()` (asserted by `CommonProxyTest:197`), all 9 textures (all registered), all 51 `en_US` keys (all have producers).
 
@@ -407,10 +427,10 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 
 ### 4.3 Mechanical cleanup (one batchable commit)
 
-- Delete REF-1..REF-6.
-- **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files).
-- **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls.
-- **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). The ugliest 35 lines in the codebase.
+- Delete REF-1..REF-6. — ✅ **done (batch 3)**.
+- **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files). — still open.
+- **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls. — still open.
+- **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). — ✅ **done (batch 3)**.
 - **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change.
 - **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`.
 - **REF-19** `TileEntityTreadmill.sendRFEnergyToNearbyDevices` is `private`; make it package-private for tests.
@@ -422,7 +442,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 | REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | Rename to `client/integration/WailaShellProvider`; the rename must land together with the `Sync.java:224` string (ARCH-1) |
 | REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | Rename to `ItemSyncCore`; the item id string must stay |
 | REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | Either rename to `TileEntityShellBase` + a `Pairable` interface, or accept the asymmetry with a comment |
-| REF-23 | `ModelTreadmill.foorFront` | Typo for `footFront` |
+| REF-23 | `ModelTreadmill.foorFront` | ✅ **Renamed (batch 3)** to `footFront` |
 | REF-24 | `TileEntityShellStorage.prevPlayerName` | It is a change-detection cache, not a previous player |
 
 ### 4.5 Anti-patterns worth one deliberate pass

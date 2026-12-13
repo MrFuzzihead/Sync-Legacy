@@ -30,6 +30,7 @@ import com.mrfuzzihead.sync.Tags;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
+import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
@@ -45,7 +46,6 @@ import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCEvent;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCMessage;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
-import cpw.mods.fml.common.event.FMLServerAboutToStartEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.event.FMLServerStoppedEvent;
@@ -237,9 +237,6 @@ public class Sync implements IConfigUser {
     }
 
     @EventHandler
-    public void serverAboutToStart(FMLServerAboutToStartEvent event) {}
-
-    @EventHandler
     public void serverStarting(FMLServerStartingEvent event) {
         event.registerServerCommand(new CommandSync());
     }
@@ -260,6 +257,7 @@ public class Sync implements IConfigUser {
     public void serverStopped(FMLServerStoppedEvent event) {
         ChunkLoadHandler.clearTickets();
         ShellHandler.clear();
+        ServerTaskQueue.clear();
     }
 
     @EventHandler

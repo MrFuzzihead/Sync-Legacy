@@ -182,7 +182,6 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
         this.syncing = tag.getBoolean("syncing");
         this.hasPower = tag.getBoolean("hasPower");
         this.occupationTime = tag.getInteger("occupationTime");
-        this.resync = true;
     }
 
     @Override

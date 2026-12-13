@@ -1,6 +1,5 @@
 package com.mrfuzzihead.sync.client.model;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.model.ModelBase;
 import net.minecraft.client.model.ModelBiped;
@@ -324,23 +323,6 @@ public class ModelShellStorage extends ModelBase {
         this.indicator2.setTextureSize(256, 256);
         this.indicator2.mirror = true;
         this.setRotation(this.indicator2, -0.4833219F, 0.0F, 0.0F);
-    }
-
-    public void renderPlayer(float prog, float f5) {
-        GL11.glPushMatrix();
-        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-        GL11.glScalef(1.875F, 1.875F, 1.875F);
-        GL11.glTranslated(0.0, -0.72, 0.0);
-        Minecraft.getMinecraft().renderEngine.bindTexture(this.txBiped);
-        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-        this.modelBiped.bipedHead.rotateAngleX = (float) Math.toRadians(15.0);
-        this.modelBiped.bipedHead.render(f5);
-        this.modelBiped.bipedBody.render(f5);
-        this.modelBiped.bipedRightArm.render(f5);
-        this.modelBiped.bipedLeftArm.render(f5);
-        this.modelBiped.bipedRightLeg.render(f5);
-        this.modelBiped.bipedLeftLeg.render(f5);
-        GL11.glPopMatrix();
     }
 
     public void renderInternals(float prog, float f5) {

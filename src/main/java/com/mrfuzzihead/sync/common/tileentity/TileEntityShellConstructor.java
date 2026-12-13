@@ -106,13 +106,6 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
         }
     }
 
-    @Override
-    public void setup(TileEntityDualVertical scPair, boolean isTop, int placeYaw) {
-        this.pair = scPair;
-        this.top = isTop;
-        this.face = placeYaw;
-    }
-
     public boolean isPowered() {
         return this.top && this.pair != null ? ((TileEntityShellConstructor) this.pair).isPowered()
             : !this.playerName.equalsIgnoreCase("");
@@ -135,7 +128,6 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
         super.readFromNBT(tag);
         this.constructionProgress = tag.getFloat("constructionProgress");
         this.doorOpen = tag.getBoolean("doorOpen");
-        this.resync = true;
     }
 
     @Override

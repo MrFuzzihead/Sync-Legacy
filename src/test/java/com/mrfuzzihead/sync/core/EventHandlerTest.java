@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityPig;
@@ -47,6 +48,7 @@ import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.EventHandler;
+import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
@@ -57,6 +59,7 @@ import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLEmbeddedChannel;
 import cpw.mods.fml.relauncher.Side;
 import ichun.common.core.config.Config;
@@ -81,6 +84,7 @@ public class EventHandlerTest {
 
     @Before
     public void setUp() throws Exception {
+        ServerTaskQueue.clear();
         config = mock(Config.class);
         Sync.config = config;
 
@@ -117,8 +121,29 @@ public class EventHandlerTest {
         shells.close();
         packets.close();
 
+        ServerTaskQueue.clear();
+
         Sync.config = null;
         Sync.channels = null;
+    }
+
+    // ------------------------------------------------------------------ onServerTick
+
+    @Test
+    public void serverTickStartDrainsQueuedWorldWork() {
+        AtomicBoolean startTaskRan = new AtomicBoolean(false);
+        AtomicBoolean endTaskRan = new AtomicBoolean(false);
+
+        ServerTaskQueue.enqueue(() -> startTaskRan.set(true));
+        handler.onServerTick(new TickEvent.ServerTickEvent(TickEvent.Phase.START));
+
+        assertTrue(startTaskRan.get());
+        assertEquals(0, ServerTaskQueue.size());
+
+        ServerTaskQueue.enqueue(() -> endTaskRan.set(true));
+        handler.onServerTick(new TickEvent.ServerTickEvent(TickEvent.Phase.END));
+
+        assertFalse(endTaskRan.get());
     }
 
     // ------------------------------------------------------------------ getClosestRespawnShell

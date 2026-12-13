@@ -40,6 +40,7 @@ import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent.ClientConnectedToServerEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -47,6 +48,17 @@ import ichun.client.keybind.KeyEvent;
 import ichun.common.core.network.PacketHandler;
 
 public class EventHandler {
+
+    /**
+     * Drains the server-bound packet work queued from the netty thread. START is used so the world writes for a
+     * packet land at the beginning of the tick rather than after the tick's own work.
+     */
+    @SubscribeEvent
+    public void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.START) {
+            ServerTaskQueue.drain();
+        }
+    }
 
     @SideOnly(Side.CLIENT)
     @SubscribeEvent
