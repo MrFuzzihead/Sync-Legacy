@@ -1,75 +1,74 @@
-package sync.client.entity;
+package com.mrfuzzihead.sync.client.entity;
 
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
-import sync.client.model.ModelPixel;
+
+import com.mrfuzzihead.sync.client.model.ModelPixel;
 
 public class EntityShellDestruction extends EntityLivingBase {
-   public ResourceLocation txLocation;
-   public float yaw;
-   public float renderYaw;
-   public float pitch;
-   public float limbSwingg;
-   public float limbSwinggAmount;
-   public int progress = 0;
-   public ModelPixel model;
 
-   public EntityShellDestruction(World par1World) {
-      super(par1World);
-      this.txLocation = null;
-      this.model = new ModelPixel();
-   }
+    public ResourceLocation txLocation;
+    public float yaw;
+    public float renderYaw;
+    public float pitch;
+    public float limbSwingg;
+    public float limbSwinggAmount;
+    public int progress = 0;
+    public ModelPixel model;
 
-   public EntityShellDestruction(World par1World, float yw, float ry, float p, float ls, float lsa, ResourceLocation tx) {
-      super(par1World);
-      this.txLocation = tx;
-      this.yaw = yw;
-      this.renderYaw = ry;
-      this.pitch = p;
-      this.limbSwingg = ls;
-      this.limbSwinggAmount = lsa;
-      this.model = new ModelPixel();
-   }
+    public EntityShellDestruction(World par1World) {
+        super(par1World);
+        this.txLocation = null;
+        this.model = new ModelPixel();
+    }
 
-   public void onUpdate() {
-      this.progress++;
-      if (this.progress > 110) {
-         this.setDead();
-      }
-   }
+    public EntityShellDestruction(World par1World, float yw, float ry, float p, float ls, float lsa,
+        ResourceLocation tx) {
+        super(par1World);
+        this.txLocation = tx;
+        this.yaw = yw;
+        this.renderYaw = ry;
+        this.pitch = p;
+        this.limbSwingg = ls;
+        this.limbSwinggAmount = lsa;
+        this.model = new ModelPixel();
+    }
 
-   public boolean isEntityAlive() {
-      return !this.isDead;
-   }
+    public void onUpdate() {
+        this.progress++;
+        if (this.progress > 110) {
+            this.setDead();
+        }
+    }
 
-   public void setHealth(float par1) {
-   }
+    public boolean isEntityAlive() {
+        return !this.isDead;
+    }
 
-   public boolean writeToNBTOptional(NBTTagCompound par1NBTTagCompound) {
-      return false;
-   }
+    public void setHealth(float par1) {}
 
-   public void readEntityFromNBT(NBTTagCompound nbttagcompound) {
-   }
+    public boolean writeToNBTOptional(NBTTagCompound par1NBTTagCompound) {
+        return false;
+    }
 
-   public void writeEntityToNBT(NBTTagCompound nbttagcompound) {
-   }
+    public void readEntityFromNBT(NBTTagCompound nbttagcompound) {}
 
-   public ItemStack getHeldItem() {
-      return null;
-   }
+    public void writeEntityToNBT(NBTTagCompound nbttagcompound) {}
 
-   public ItemStack getEquipmentInSlot(int i) {
-      return null;
-   }
+    public ItemStack getHeldItem() {
+        return null;
+    }
 
-   public void setCurrentItemOrArmor(int i, ItemStack itemstack) {
-   }
+    public ItemStack getEquipmentInSlot(int i) {
+        return null;
+    }
 
-   public ItemStack[] getLastActiveItems() {
-      return new ItemStack[0];
-   }
+    public void setCurrentItemOrArmor(int i, ItemStack itemstack) {}
+
+    public ItemStack[] getLastActiveItems() {
+        return new ItemStack[0];
+    }
 }
