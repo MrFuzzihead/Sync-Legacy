@@ -135,14 +135,13 @@ public class ChunkLoadHandler implements LoadingCallback {
     public static boolean isAlreadyChunkLoaded(ChunkCoordIntPair chunkCoordIntPair, int dimID) {
         for (Entry<TileEntityDualVertical, Ticket> set : shellTickets.entrySet()) {
             if (set != null && set.getValue() != null) {
-                ImmutableSet loadedChunks = set.getValue()
+                ImmutableSet<ChunkCoordIntPair> loadedChunks = set.getValue()
                     .getChunkList();
                 if (loadedChunks != null && set.getValue().world.provider.dimensionId == dimID) {
-                    UnmodifiableIterator var5 = loadedChunks.iterator();
+                    UnmodifiableIterator<ChunkCoordIntPair> var5 = loadedChunks.iterator();
 
                     while (var5.hasNext()) {
-                        Object obj = var5.next();
-                        ChunkCoordIntPair theChunks = (ChunkCoordIntPair) obj;
+                        ChunkCoordIntPair theChunks = var5.next();
                         if (theChunks.equals(chunkCoordIntPair)) {
                             return true;
                         }

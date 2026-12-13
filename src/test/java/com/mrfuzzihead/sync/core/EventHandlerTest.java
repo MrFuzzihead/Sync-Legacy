@@ -28,6 +28,9 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
+import net.minecraftforge.client.event.MouseEvent;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
@@ -46,21 +49,26 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mrfuzzihead.sync.client.core.TickHandlerClient;
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.core.EventHandler;
 import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedInEvent;
 import cpw.mods.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLEmbeddedChannel;
+import cpw.mods.fml.common.network.FMLNetworkEvent.ClientConnectedToServerEvent;
 import cpw.mods.fml.relauncher.Side;
 import ichun.common.core.config.Config;
 import ichun.common.core.network.AbstractPacket;
@@ -69,7 +77,8 @@ import ichun.common.core.network.PacketHandler;
 /**
  * Exercises the server side decisions in {@link EventHandler}: which shell a dying player is sent to, when the death
  * sync starts, what the damage and interaction handlers cancel, and what the login/logout handlers do to an
- * interrupted sync. Client-only handlers are not covered.
+ * interrupted sync. The client-side handlers that hold real state (connect reset, radial mouse input, crosshair
+ * overlay) are covered too; handlers that need a live {@code Minecraft} or GL context are not.
  */
 public class EventHandlerTest {
 
@@ -79,6 +88,8 @@ public class EventHandlerTest {
     private MockedStatic<ShellHandler> shells;
 
     private Config config;
+    private CommonProxy proxy;
+    private TickHandlerClient tickHandlerClient;
     private EventHandler handler;
     private World world;
 
@@ -100,6 +111,11 @@ public class EventHandlerTest {
         channels.put(Side.CLIENT, mock(FMLEmbeddedChannel.class));
         channels.put(Side.SERVER, mock(FMLEmbeddedChannel.class));
         Sync.channels = channels;
+
+        tickHandlerClient = new TickHandlerClient();
+        proxy = mock(CommonProxy.class);
+        proxy.tickHandlerClient = tickHandlerClient;
+        Sync.proxy = proxy;
 
         ShellHandler.playerShells.clear();
         ShellHandler.syncInProgress.clear();
@@ -125,6 +141,121 @@ public class EventHandlerTest {
 
         Sync.config = null;
         Sync.channels = null;
+        Sync.proxy = null;
+    }
+
+    // ------------------------------------------------------------------ onClientConnect
+
+    @Test
+    public void clientConnectResetsTheClientMenuState() {
+        tickHandlerClient.radialShow = true;
+        tickHandlerClient.zoom = true;
+        tickHandlerClient.lockTime = 42;
+        tickHandlerClient.zoomTimer = 60;
+        tickHandlerClient.zoomTimeout = 7;
+        tickHandlerClient.shells.add(new ShellState(1, 2, 3, 0));
+        tickHandlerClient.refusePlayerRender.put("Alice", 60);
+        tickHandlerClient.lockedStorage = mock(TileEntityShellStorage.class);
+
+        handler.onClientConnect(mock(ClientConnectedToServerEvent.class));
+
+        assertFalse("the radial must not stay open across servers", tickHandlerClient.radialShow);
+        assertFalse("a stale zoom must not survive the connection", tickHandlerClient.zoom);
+        assertEquals(0, tickHandlerClient.lockTime);
+        assertEquals(-10, tickHandlerClient.zoomTimer);
+        assertEquals(0, tickHandlerClient.zoomTimeout);
+        assertTrue("shells from the previous server must be dropped", tickHandlerClient.shells.isEmpty());
+        assertTrue(
+            "refusePlayerRender entries from the previous server must be dropped",
+            tickHandlerClient.refusePlayerRender.isEmpty());
+        assertNull("the locked storage block belongs to the previous world", tickHandlerClient.lockedStorage);
+        verify(config).resetSession();
+    }
+
+    // ------------------------------------------------------------------ onMouseEvent
+
+    @Test
+    public void mouseEventAccumulatesAndClampsTheRadialDelta() {
+        tickHandlerClient.radialShow = true;
+        tickHandlerClient.shells.add(new ShellState(1, 2, 3, 0));
+
+        MouseEvent first = mouseEvent(80, 0, 2);
+        handler.onMouseEvent(first);
+
+        assertEquals(0.8D, tickHandlerClient.radialDeltaX, 1.0E-9D);
+        assertEquals(0.0D, tickHandlerClient.radialDeltaY, 1.0E-9D);
+
+        MouseEvent second = mouseEvent(80, 0, 2);
+        handler.onMouseEvent(second);
+
+        double magnitude = Math.sqrt(
+            tickHandlerClient.radialDeltaX * tickHandlerClient.radialDeltaX
+                + tickHandlerClient.radialDeltaY * tickHandlerClient.radialDeltaY);
+        assertEquals("a delta larger than the unit circle must be normalised", 1.0D, magnitude, 1.0E-9D);
+        assertEquals("normalising must not rotate the vector", 1.0D, tickHandlerClient.radialDeltaX, 1.0E-9D);
+        assertEquals("normalising must not rotate the vector", 0.0D, tickHandlerClient.radialDeltaY, 1.0E-9D);
+    }
+
+    @Test
+    public void mouseEventDoesNotAccumulateWithoutShells() {
+        tickHandlerClient.radialShow = true;
+
+        handler.onMouseEvent(mouseEvent(80, 40, 2));
+
+        assertEquals("an empty radial must ignore the mouse", 0.0D, tickHandlerClient.radialDeltaX, 1.0E-9D);
+        assertEquals("an empty radial must ignore the mouse", 0.0D, tickHandlerClient.radialDeltaY, 1.0E-9D);
+        assertTrue(tickHandlerClient.shells.isEmpty());
+    }
+
+    @Test
+    public void mouseEventCancelsLeftAndRightClicksOnly() {
+        tickHandlerClient.radialShow = true;
+        tickHandlerClient.shells.add(new ShellState(1, 2, 3, 0));
+
+        MouseEvent left = mouseEvent(0, 0, 0);
+        handler.onMouseEvent(left);
+        verify(left).setCanceled(true);
+
+        MouseEvent right = mouseEvent(0, 0, 1);
+        handler.onMouseEvent(right);
+        verify(right).setCanceled(true);
+
+        MouseEvent middle = mouseEvent(0, 0, 2);
+        handler.onMouseEvent(middle);
+        verify(middle, never()).setCanceled(anyBoolean());
+    }
+
+    @Test
+    public void mouseEventIsInertWhenTheRadialIsClosed() {
+        tickHandlerClient.radialShow = false;
+        tickHandlerClient.shells.add(new ShellState(1, 2, 3, 0));
+
+        MouseEvent event = mouseEvent(80, 80, 0);
+        handler.onMouseEvent(event);
+
+        assertEquals(0.0D, tickHandlerClient.radialDeltaX, 1.0E-9D);
+        assertEquals(0.0D, tickHandlerClient.radialDeltaY, 1.0E-9D);
+        verify(event, never()).setCanceled(anyBoolean());
+    }
+
+    // ------------------------------------------------------------------ onRenderGameOverlayPre
+
+    @Test
+    public void crosshairOverlayIsCanceledOnlyWhileTheRadialIsOpen() {
+        tickHandlerClient.radialShow = true;
+        RenderGameOverlayEvent.Pre openCrosshair = overlayEvent(ElementType.CROSSHAIRS);
+        handler.onRenderGameOverlayPre(openCrosshair);
+        verify(openCrosshair).setCanceled(true);
+
+        tickHandlerClient.radialShow = false;
+        RenderGameOverlayEvent.Pre closedCrosshair = overlayEvent(ElementType.CROSSHAIRS);
+        handler.onRenderGameOverlayPre(closedCrosshair);
+        verify(closedCrosshair, never()).setCanceled(anyBoolean());
+
+        tickHandlerClient.radialShow = true;
+        RenderGameOverlayEvent.Pre hotbar = overlayEvent(ElementType.HOTBAR);
+        handler.onRenderGameOverlayPre(hotbar);
+        verify(hotbar, never()).setCanceled(anyBoolean());
     }
 
     // ------------------------------------------------------------------ onServerTick
@@ -846,6 +977,33 @@ public class EventHandlerTest {
         EntityInteractEvent event = mock(EntityInteractEvent.class);
         setFieldQuietly(EntityInteractEvent.class, event, "target", pig);
         return event;
+    }
+
+    /**
+     * Stubs a mouse event: the fields the handler reads are {@code public final} on Forge's event, so reflection is the
+     * only way to give a mock its payload. A mock is used because FML's event transformer does not run here, which
+     * makes {@code setCanceled} throw on a real uncancelable instance.
+     */
+    private static MouseEvent mouseEvent(int dx, int dy, int button) {
+        MouseEvent event = mock(MouseEvent.class);
+        setFinalField(MouseEvent.class, event, "dx", dx);
+        setFinalField(MouseEvent.class, event, "dy", dy);
+        setFinalField(MouseEvent.class, event, "button", button);
+        return event;
+    }
+
+    private static RenderGameOverlayEvent.Pre overlayEvent(ElementType type) {
+        RenderGameOverlayEvent.Pre event = mock(RenderGameOverlayEvent.Pre.class);
+        setFinalField(RenderGameOverlayEvent.class, event, "type", type);
+        return event;
+    }
+
+    private static void setFinalField(Class<?> owner, Object target, String name, Object value) {
+        try {
+            setField(owner, target, name, value);
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to set final field " + name, e);
+        }
     }
 
     private static void setFieldQuietly(Class<?> owner, Object target, String name, Object value) {

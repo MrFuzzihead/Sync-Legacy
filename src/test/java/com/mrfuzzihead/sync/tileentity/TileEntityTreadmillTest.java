@@ -532,4 +532,66 @@ public class TileEntityTreadmillTest {
         assertEquals(10.5, pig.posX, 0.0001);
         assertEquals(64.175, pig.posY, 0.0001);
     }
+
+    /**
+     * Idle cadence: the counter starts at zero, so ticks 1, 5, 9, ... scan and the ticks in between reuse nothing.
+     * Eight ticks therefore perform exactly two {@code getEntitiesWithinAABB} calls (ticks 1 and 5).
+     */
+    @Test
+    public void idleTreadmillScansForEntitiesEveryFourthTick() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+
+        for (int tick = 1; tick <= 8; tick++) {
+            treadmill.updateEntity();
+        }
+
+        verify(this.world, times(2)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void latchedTreadmillScansEveryTick() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        treadmill.latchedEnt = pig;
+        treadmill.latchedHealth = pig.getHealth();
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        for (int tick = 1; tick <= 4; tick++) {
+            treadmill.updateEntity();
+        }
+
+        assertEquals(pig, treadmill.latchedEnt);
+        verify(this.world, times(4)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+    }
+
+    @Test
+    public void latchingResetsTheIdleCooldown() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        // Scan order: tick 1 (empty), tick 5 (latches the pig), tick 6 (immediately after the manual unlatch).
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>(), listOf(pig), new ArrayList<Object>());
+
+        for (int tick = 1; tick <= 4; tick++) {
+            treadmill.updateEntity();
+        }
+
+        verify(this.world, times(1)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+        assertNull("the idle cadence must not scan on tick 4", treadmill.latchedEnt);
+
+        treadmill.updateEntity();
+
+        assertEquals("tick 5 is the next idle scan and latches the pig", pig, treadmill.latchedEnt);
+
+        treadmill.latchedEnt = null;
+        treadmill.updateEntity();
+
+        assertNull("tick 6 scans immediately but the stub returns no entity", treadmill.latchedEnt);
+        verify(this.world, times(3)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+    }
 }

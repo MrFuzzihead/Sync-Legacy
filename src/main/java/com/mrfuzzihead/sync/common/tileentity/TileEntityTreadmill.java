@@ -31,6 +31,15 @@ import cpw.mods.fml.relauncher.SideOnly;
 @Interface(iface = "cofh.api.energy.IEnergyHandler", modid = "CoFHCore")
 public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
 
+    /**
+     * Idle treadmills only look for a new entity every this many server ticks. The counter starts at zero so the
+     * first tick after construction (or after an unlatch) always scans, which keeps latching latency at most
+     * {@code IDLE_SCAN_INTERVAL} ticks.
+     */
+    private static final int IDLE_SCAN_INTERVAL = 4;
+
+    private int idleScanCooldown;
+
     public TileEntityTreadmill pair = null;
     public boolean back = false;
     public int face;
@@ -87,6 +96,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                             && ent.posZ < aabb.maxZ) {
                             this.latchedEnt = (EntityLiving) ent;
                             this.latchedHealth = this.latchedEnt.getHealth();
+                            this.idleScanCooldown = 0;
                             this.latchedEnt.setLocationAndAngles(
                                 this.getMidCoord(0),
                                 this.yCoord + 0.175,
@@ -143,126 +153,146 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
         }
 
         if (!this.worldObj.isRemote && !this.back) {
-            AxisAlignedBB aabb = this.latchedEnt != null ? this.latchedEnt.boundingBox.contract(0.1, 0.1, 0.1)
-                : AxisAlignedBB
-                    .getBoundingBox(
-                        this.getMidCoord(0),
-                        this.yCoord + 0.175,
-                        this.getMidCoord(1),
-                        this.getMidCoord(0),
-                        this.yCoord + 0.175,
-                        this.getMidCoord(1))
-                    .expand(0.15, 0.005, 0.15);
-            List list = this.worldObj.getEntitiesWithinAABB(Entity.class, aabb);
-            if (this.latchedEnt != null) {
-                boolean remove = false;
-                if (this.latchedEnt instanceof EntityTameable) {
-                    EntityTameable entityTameable = (EntityTameable) this.latchedEnt;
-                    if (entityTameable.isSitting()) {
-                        this.timeRunning = 0;
-                        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                        remove = true;
-                    }
+            boolean idle = this.latchedEnt == null;
+            if (!idle) {
+                // A latched treadmill scans every tick; re-arm the idle counter so an unlatch scans immediately.
+                this.idleScanCooldown = 0;
+            } else if (this.idleScanCooldown > 0) {
+                this.idleScanCooldown--;
+            }
 
-                    if (entityTameable.isTamed()) {
-                        this.latchedEnt.setLocationAndAngles(
-                            this.getMidCoord(0),
-                            this.yCoord + 0.175,
-                            this.getMidCoord(1),
-                            (this.face - 2) * 90.0F,
-                            0.0F);
-                        aabb = this.latchedEnt.boundingBox.contract(0.1, 0.1, 0.1);
-                        list = this.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, aabb);
-                    } else {
-                        entityTameable.ticksExisted = 1200;
-                    }
-                }
+            if (!idle || this.idleScanCooldown == 0) {
+                this.idleScanCooldown = IDLE_SCAN_INTERVAL;
+                this.scanForEntities();
+            }
+        }
+    }
 
-                for (Object aListx : list) {
-                    Entity ent = (Entity) aListx;
-                    if (ent != this.latchedEnt && ent instanceof EntityLivingBase && !(ent instanceof EntityPlayer)) {
-                        double velo = 0.9;
-                        switch (this.face) {
-                            case 0:
-                                ent.motionZ = velo;
-                                break;
-                            case 1:
-                                ent.motionX = -velo;
-                                break;
-                            case 2:
-                                ent.motionZ = -velo;
-                                break;
-                            case 3:
-                                ent.motionX = velo;
-                        }
-
-                        remove = true;
-                    }
-                }
-
-                if (this.latchedEnt != null && (!list.contains(this.latchedEnt) || remove
-                    || this.latchedHealth > this.latchedEnt.getHealth())) {
-                    if (this.latchedHealth <= this.latchedEnt.getHealth()) {
-                        double velo = 1.3;
-                        switch (this.face) {
-                            case 0:
-                                this.latchedEnt.motionZ = velo;
-                                break;
-                            case 1:
-                                this.latchedEnt.motionX = -velo;
-                                break;
-                            case 2:
-                                this.latchedEnt.motionZ = -velo;
-                                break;
-                            case 3:
-                                this.latchedEnt.motionX = velo;
-                        }
-                    }
-
-                    this.latchedEnt = null;
+    /**
+     * Runs one server-side entity scan: either the latched-entity maintenance (health, sitting, push-off) or the idle
+     * latch search. Only called from {@link #updateEntity()} on the logical server, front half only.
+     */
+    private void scanForEntities() {
+        AxisAlignedBB aabb = this.latchedEnt != null ? this.latchedEnt.boundingBox.contract(0.1, 0.1, 0.1)
+            : AxisAlignedBB
+                .getBoundingBox(
+                    this.getMidCoord(0),
+                    this.yCoord + 0.175,
+                    this.getMidCoord(1),
+                    this.getMidCoord(0),
+                    this.yCoord + 0.175,
+                    this.getMidCoord(1))
+                .expand(0.15, 0.005, 0.15);
+        List list = this.worldObj.getEntitiesWithinAABB(Entity.class, aabb);
+        if (this.latchedEnt != null) {
+            boolean remove = false;
+            if (this.latchedEnt instanceof EntityTameable) {
+                EntityTameable entityTameable = (EntityTameable) this.latchedEnt;
+                if (entityTameable.isSitting()) {
                     this.timeRunning = 0;
                     this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
+                    remove = true;
                 }
 
-                if (this.latchedEnt != null) {
-                    this.latchedHealth = this.latchedEnt.getHealth();
+                if (entityTameable.isTamed()) {
                     this.latchedEnt.setLocationAndAngles(
                         this.getMidCoord(0),
                         this.yCoord + 0.175,
                         this.getMidCoord(1),
                         (this.face - 2) * 90.0F,
                         0.0F);
-                    this.latchedEnt.getNavigator()
-                        .clearPathEntity();
-                    if (this.timeRunning < 12000) {
-                        this.timeRunning++;
+                    aabb = this.latchedEnt.boundingBox.contract(0.1, 0.1, 0.1);
+                    list = this.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, aabb);
+                } else {
+                    entityTameable.ticksExisted = 1200;
+                }
+            }
+
+            for (Object aListx : list) {
+                Entity ent = (Entity) aListx;
+                if (ent != this.latchedEnt && ent instanceof EntityLivingBase && !(ent instanceof EntityPlayer)) {
+                    double velo = 0.9;
+                    switch (this.face) {
+                        case 0:
+                            ent.motionZ = velo;
+                            break;
+                        case 1:
+                            ent.motionX = -velo;
+                            break;
+                        case 2:
+                            ent.motionZ = -velo;
+                            break;
+                        case 3:
+                            ent.motionX = velo;
                     }
 
-                    if (Sync.hasCoFHCore) {
-                        this.sendRFEnergyToNearbyDevices();
+                    remove = true;
+                }
+            }
+
+            if (this.latchedEnt != null
+                && (!list.contains(this.latchedEnt) || remove || this.latchedHealth > this.latchedEnt.getHealth())) {
+                if (this.latchedHealth <= this.latchedEnt.getHealth()) {
+                    double velo = 1.3;
+                    switch (this.face) {
+                        case 0:
+                            this.latchedEnt.motionZ = velo;
+                            break;
+                        case 1:
+                            this.latchedEnt.motionX = -velo;
+                            break;
+                        case 2:
+                            this.latchedEnt.motionZ = -velo;
+                            break;
+                        case 3:
+                            this.latchedEnt.motionX = velo;
                     }
                 }
-            } else {
-                for (Object aListxx : list) {
-                    Entity ent = (Entity) aListxx;
-                    if (isEntityValidForTreadmill(ent) && ent.posX > aabb.minX
-                        && ent.posX < aabb.maxX
-                        && ent.posY > aabb.minY
-                        && ent.posY < aabb.maxY
-                        && ent.posZ > aabb.minZ
-                        && ent.posZ < aabb.maxZ) {
-                        this.latchedEnt = (EntityLiving) ent;
-                        this.latchedHealth = this.latchedEnt.getHealth();
-                        this.timeRunning = 0;
-                        this.latchedEnt.setLocationAndAngles(
-                            this.getMidCoord(0),
-                            this.yCoord + 0.175,
-                            this.getMidCoord(1),
-                            (this.face - 2) * 90.0F,
-                            0.0F);
-                        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                        break;
-                    }
+
+                this.latchedEnt = null;
+                this.timeRunning = 0;
+                this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
+            }
+
+            if (this.latchedEnt != null) {
+                this.latchedHealth = this.latchedEnt.getHealth();
+                this.latchedEnt.setLocationAndAngles(
+                    this.getMidCoord(0),
+                    this.yCoord + 0.175,
+                    this.getMidCoord(1),
+                    (this.face - 2) * 90.0F,
+                    0.0F);
+                this.latchedEnt.getNavigator()
+                    .clearPathEntity();
+                if (this.timeRunning < 12000) {
+                    this.timeRunning++;
+                }
+
+                if (Sync.hasCoFHCore) {
+                    this.sendRFEnergyToNearbyDevices();
+                }
+            }
+        } else {
+            for (Object aListxx : list) {
+                Entity ent = (Entity) aListxx;
+                if (isEntityValidForTreadmill(ent) && ent.posX > aabb.minX
+                    && ent.posX < aabb.maxX
+                    && ent.posY > aabb.minY
+                    && ent.posY < aabb.maxY
+                    && ent.posZ > aabb.minZ
+                    && ent.posZ < aabb.maxZ) {
+                    this.latchedEnt = (EntityLiving) ent;
+                    this.latchedHealth = this.latchedEnt.getHealth();
+                    this.idleScanCooldown = 0;
+                    this.timeRunning = 0;
+                    this.latchedEnt.setLocationAndAngles(
+                        this.getMidCoord(0),
+                        this.yCoord + 0.175,
+                        this.getMidCoord(1),
+                        (this.face - 2) * 90.0F,
+                        0.0F);
+                    this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
+                    break;
                 }
             }
         }
@@ -292,6 +322,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
 
         this.latchedEnt = (EntityLiving) ent;
         this.latchedHealth = this.latchedEnt.getHealth();
+        this.idleScanCooldown = 0;
         return true;
     }
 

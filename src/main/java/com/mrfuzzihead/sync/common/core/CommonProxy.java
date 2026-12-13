@@ -42,15 +42,15 @@ public class CommonProxy {
         Sync.itemPlaceholder = new ItemPlaceholder().setUnlocalizedName("Sync_SyncCore")
             .setCreativeTab(Sync.creativeTabSync);
         GameRegistry.addRecipe(
-            new ItemStack(Sync.itemBlockPlacer, 1, 0),
+            new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_SHELL_CONSTRUCTOR),
             new Object[] { "OCO", "GGG", "ORO", 'O', Blocks.obsidian, 'C', Sync.itemPlaceholder, 'G', Blocks.glass_pane,
                 'R', Items.redstone });
         GameRegistry.addRecipe(
-            new ItemStack(Sync.itemBlockPlacer, 1, 1),
+            new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_SHELL_STORAGE),
             new Object[] { "OCO", "GIG", "OPO", 'O', Blocks.obsidian, 'C', Sync.itemPlaceholder, 'G', Blocks.glass_pane,
                 'R', Items.redstone, 'I', Blocks.iron_block, 'P', Blocks.heavy_weighted_pressure_plate });
         GameRegistry.addRecipe(
-            new ItemStack(Sync.itemBlockPlacer, 1, 2),
+            new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_TREADMILL),
             new Object[] { "  D", "CCI", "OOR", 'O', Blocks.obsidian, 'C', new ItemStack(Blocks.carpet, 1, 15), 'I',
                 Blocks.iron_bars, 'D', Blocks.daylight_detector, 'R', Items.redstone });
         GameRegistry.registerBlock(Sync.blockDualVertical, "Sync_ShellConstructor");

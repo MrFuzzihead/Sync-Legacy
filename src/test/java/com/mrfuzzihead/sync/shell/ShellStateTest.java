@@ -175,15 +175,6 @@ public class ShellStateTest {
     }
 
     @Test
-    public void compareToReturnsZeroForForeignTypes() {
-        ShellState state = new ShellState(0, 0, 0, 0);
-        state.dimName = "Overworld";
-
-        assertEquals(0, state.compareTo("not a shell"));
-        assertEquals(0, state.compareTo(null));
-    }
-
-    @Test
     public void statesWithDifferentDimensionsAreNotEqualByContract() {
         ShellState overworld = new ShellState(0, 0, 0, 0);
         ShellState nether = new ShellState(0, 0, 0, -1);

@@ -24,6 +24,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.creativetab.CreativeTabSync;
 import com.mrfuzzihead.sync.common.packet.PacketClearShellList;
@@ -151,7 +152,14 @@ public class CommonProxyTest {
             metadata.add(stack.getItemDamage());
         }
 
-        assertEquals(new TreeSet<>(Arrays.asList(0, 1, 2)), metadata);
+        assertEquals("the recipe damages are a save format", new TreeSet<>(Arrays.asList(0, 1, 2)), metadata);
+        assertEquals(
+            new TreeSet<>(
+                Arrays.asList(
+                    BlockDualVertical.META_SHELL_CONSTRUCTOR,
+                    BlockDualVertical.META_SHELL_STORAGE,
+                    BlockDualVertical.META_TREADMILL)),
+            metadata);
     }
 
     @Test

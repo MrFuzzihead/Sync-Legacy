@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batches 1–4: **70.6 % line / 54.3 % branch**, 362 unit tests, 49 in-game checks. |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batches 1–5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -72,8 +72,8 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | ✅ complete | `spotlessCheck`, `check`, 325 tests | 64.2 % line / 49.3 % branch |
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
-| 5 | PERF-4, PERF-5, REF-7, REF-9…REF-22 (remaining performance and refactor items) | planned | — | — |
-| 6 | Test-coverage phase 2–3 (gameTest step queue for time-dependent scenarios, client seams) | planned | — | — |
+| 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
+| 6 | PERF-6, REF-7, REF-9…REF-15, REF-20…REF-22; block death-path coverage; gameTest step queue | planned | — | — |
 
 
 ### Batch 1 — what actually changed
@@ -147,6 +147,21 @@ The queue adds at most one tick of latency to a sync request, which the client's
 **Known test gap recorded by the new lang test:** 13 locales (`da_DK`, `es_AR`, `et_EE`, `fi_FI`, `fr_FR`, `hr_HR`,
 `nb_NO`, `nl_NL`, `pl_PL`, `pt_BR`, `uk_UA`, `zh_CN`, `zh_TW`) still omit both command strings. The test enforces
 "both or neither" rather than demanding translations; FEAT-6 remains open.
+
+### Batch 5 — hot paths, constants, generics, client handlers
+
+| Item | Change | Verification |
+|---|---|---|
+| PERF-4 | Idle treadmills scan for a mob every 4th tick (`IDLE_SCAN_INTERVAL`); a latched treadmill still scans every tick, and a latch/unlatch re-arms the counter so the next tick scans. The scan body was extracted to `scanForEntities()` with no behaviour change. | +3 in `TileEntityTreadmillTest` pinning the cadence and the reset |
+| PERF-5 | `powerAmount()` caches only the 3×3 neighbour treadmill lookup, rebuilt when `getTotalWorldTime()` changes; `powerOutput()` is still summed live, so power values are bit-identical. | +5 in `TileEntityDualVerticalPowerTest` (8 lookups per tick, refresh on tick change, live output) |
+| REF-17 | `META_SHELL_CONSTRUCTOR/STORAGE/TREADMILL` constants replace the `0/1/2` literals in the block, item, renderer and recipes; values frozen with a "do not renumber" comment. | `metadataConstantsAreFrozen`, `createTileEntityMapsEachConstantToItsType` |
+| REF-18 | `ShellState implements Comparable<ShellState>`; `ChunkLoadHandler` uses `ImmutableSet<ChunkCoordIntPair>` and drops the cast. | `ShellStateTest` ordering assertions kept |
+| Client handlers | Tests for `onClientConnect`, `onMouseEvent` (accumulate/clamp/cancel) and `onRenderGameOverlayPre`. Events are mocked and their final fields injected reflectively, because FML's event transformer does not run in a unit test. | +6 in `EventHandlerTest` |
+| Equip preview | **Moved to the game harness**: `Items` and `Item.itemRegistry` are populated only by the game bootstrap (which NPEs headless), so the preview round trip is now a gameTest check (`generateShowableEquipTags` + `addShowableEquipToPlayer` with a `FakePlayer`). The abandoned unit test was deleted rather than left disabled. | 56/56 in-game checks (was 49) |
+
+**Deliberately deferred in this batch:** `REF-7` (model extraction), `REF-12` (pixel-builder dedupe) and `REF-20…REF-22`
+(renames) have no automated way to prove visual equivalence today; `REF-9/REF-10` are L-sized structural changes;
+`PERF-6` needs the description-packet split and belongs with them. They are batch 6.
 
 ---
 
@@ -374,8 +389,8 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-1 | Client shell list grows without bound — duplicates every entry on every packet | `PacketShellState.java:86-104` | ✅ **Fixed (batch 1)** |
 | PERF-2 | `isShellAlreadyRegistered` is `containsValue` on a `HashMultimap` | `ShellHandler.java:54-56` | ✅ **Fixed (batch 2)** — identity set, O(1) |
 | PERF-3 | Chunk ticket requested *before* the `allowChunkLoading` check, then defeated by reflection | `ChunkLoadHandler.java:72-108` | ✅ **Fixed (batch 2)** — early return, reflection deleted |
-| PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ~1–5 µs/treadmill/tick; 200 treadmills ≈ 1–2 % of a tick |
-| PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ~1,600 TE lookups/tick for a 100-shell base |
+| PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ✅ **Fixed (batch 5)** — idle scans every 4th tick |
+| PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ✅ **Fixed (batch 5)** — neighbour lookup cached per world tick |
 | PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | Several KB per state flip to every tracking client |
 | PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
 | PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | 50 shells ≈ 400 TE lookups + 2,000 item deserializations per login |
@@ -447,9 +462,9 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 - **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files). — still open.
 - **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls. — still open.
 - **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). — ✅ **done (batch 3)**.
-- **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change.
-- **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`.
-- **REF-19** `TileEntityTreadmill.sendRFEnergyToNearbyDevices` is `private`; make it package-private for tests.
+- **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change. — ✅ **done (batch 5)**.
+- **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`. — ✅ **partly done (batch 5)**: the first two; the map retype needs `TileEntityTreadmill` and `Class<?>[]` does not compile against the varargs signature.
+- **REF-19** `TileEntityTreadmill.sendRFEnergyToNearbyDevices` is `private`; make it package-private for tests. — ✅ **done (batch 2)**.
 
 ### 4.4 Naming and structure
 

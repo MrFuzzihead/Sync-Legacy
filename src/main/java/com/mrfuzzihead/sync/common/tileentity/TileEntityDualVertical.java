@@ -1,5 +1,7 @@
 package com.mrfuzzihead.sync.common.tileentity;
 
+import java.util.Arrays;
+
 import net.minecraft.block.Block;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.entity.SharedMonsterAttributes;
@@ -54,6 +56,14 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
     public int canSavePlayer;
     protected int powReceived;
     protected int rfIntake;
+
+    /**
+     * Treadmills found by the last 3x3 neighbour scan. Only the lookup result is cached; every {@code powerOutput()}
+     * is summed live because it changes each tick with the runner's progress.
+     */
+    private TileEntityTreadmill[] cachedNeighbourTreadmills;
+
+    private long cachedNeighbourTick = Long.MIN_VALUE;
 
     public TileEntityDualVertical() {
         this.face = 0;
@@ -318,20 +328,44 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
     }
 
     public float powerAmount() {
-        float power = 0.0F;
+        if (this.worldObj == null) {
+            // Without a world there is no side to pick and no ring to scan; keep the stored contribution only.
+            return this.powReceived;
+        }
 
+        long worldTick = this.worldObj.getTotalWorldTime();
+        if (this.cachedNeighbourTreadmills == null || this.cachedNeighbourTick != worldTick) {
+            this.cachedNeighbourTreadmills = scanNeighbourTreadmills();
+            this.cachedNeighbourTick = worldTick;
+        }
+
+        float power = 0.0F;
+        for (TileEntityTreadmill treadmill : this.cachedNeighbourTreadmills) {
+            power += treadmill.powerOutput();
+        }
+
+        return power + (this.worldObj.isRemote ? this.rfIntake : this.powReceived);
+    }
+
+    /**
+     * Collects the front-half treadmills in the 3x3 ring around this block, excluding the centre. The array is at most
+     * eight long and is only rebuilt when the cached world tick changes.
+     */
+    private TileEntityTreadmill[] scanNeighbourTreadmills() {
+        TileEntityTreadmill[] neighbours = new TileEntityTreadmill[8];
+        int count = 0;
         for (int i = this.xCoord - 1; i <= this.xCoord + 1; i++) {
             for (int k = this.zCoord - 1; k <= this.zCoord + 1; k++) {
                 if (i != this.xCoord || k != this.zCoord) {
                     TileEntity te = this.worldObj.getTileEntity(i, this.yCoord, k);
                     if (te instanceof TileEntityTreadmill && !((TileEntityTreadmill) te).back) {
-                        power += ((TileEntityTreadmill) te).powerOutput();
+                        neighbours[count++] = (TileEntityTreadmill) te;
                     }
                 }
             }
         }
 
-        return power + (this.worldObj.isRemote ? this.rfIntake : this.powReceived);
+        return count == neighbours.length ? neighbours : Arrays.copyOf(neighbours, count);
     }
 
     public float getBuildProgress() {

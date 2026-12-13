@@ -6,14 +6,17 @@ import net.minecraft.block.Block;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.crafting.CraftingManager;
 import net.minecraft.item.crafting.IRecipe;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
+import net.minecraftforge.common.util.FakePlayer;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.CommandSync;
@@ -25,6 +28,7 @@ import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
+import ichun.common.core.EntityHelperBase;
 
 /**
  * The in-game assertions. Each {@code check*} method logs its own failures with the
@@ -109,6 +113,13 @@ public final class ServerGameTests {
             @Override
             public void run() {
                 checkShellHandlerRegistration();
+            }
+        });
+        runSafely("equip preview", new Check() {
+
+            @Override
+            public void run() {
+                checkEquipPreviewRoundTrip();
             }
         });
         runSafely("command registration", new Check() {
@@ -367,6 +378,68 @@ public final class ServerGameTests {
         // Remove the tile entity before the block so breakBlock's shell-drop path cannot run for a fake player.
         world.removeTileEntity(x, TEST_Y, z);
         world.setBlockToAir(x, TEST_Y, z);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Live world: the 5-slot equipment preview shown by the radial menu
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Exercises the preview NBT round trip with the real item registry. This cannot be a unit test: {@code Items} is
+     * populated by the game bootstrap from {@code Item.itemRegistry}, and the bootstrap cannot run in a plain JVM.
+     */
+    private static void checkEquipPreviewRoundTrip() {
+        WorldServer world = overworld();
+        if (world == null) {
+            check("overworld is available for the equip preview check", false);
+            return;
+        }
+
+        NBTTagList inventory = new NBTTagList();
+        inventory.appendTag(equipTag(2, new ItemStack(Items.apple)));
+        inventory.appendTag(equipTag(100, new ItemStack(Items.leather_boots)));
+        inventory.appendTag(equipTag(102, new ItemStack(Items.diamond_chestplate, 1, 120)));
+
+        NBTTagCompound playerTag = new NBTTagCompound();
+        playerTag.setInteger("SelectedItemSlot", 2);
+        playerTag.setTag("Inventory", inventory);
+
+        NBTTagList preview = TileEntityDualVertical.generateShowableEquipTags(playerTag);
+        check("equip preview keeps the selected item and both armour pieces", preview.tagCount() == 3);
+        if (preview.tagCount() == 3) {
+            check(
+                "equip preview writes the held item to slot 0",
+                (preview.getCompoundTagAt(0)
+                    .getByte("Slot") & 255) == 0);
+            check(
+                "equip preview writes the boots to slot 1",
+                (preview.getCompoundTagAt(1)
+                    .getByte("Slot") & 255) == 1);
+            check(
+                "equip preview writes the chestplate to slot 3",
+                (preview.getCompoundTagAt(2)
+                    .getByte("Slot") & 255) == 3);
+        }
+
+        NBTTagCompound restore = new NBTTagCompound();
+        restore.setTag("Inventory", preview);
+        FakePlayer fake = new FakePlayer(world, EntityHelperBase.getSimpleGameProfileFromName("SyncGameTest"));
+        TileEntityDualVertical.addShowableEquipToPlayer(fake, restore);
+
+        ItemStack held = fake.getEquipmentInSlot(0);
+        ItemStack boots = fake.getEquipmentInSlot(1);
+        ItemStack chest = fake.getEquipmentInSlot(3);
+        check("equip preview restores the held item", held != null && held.getItem() == Items.apple);
+        check("equip preview restores the boots", boots != null && boots.getItem() == Items.leather_boots);
+        check(
+            "equip preview restores the chestplate and its damage",
+            chest != null && chest.getItem() == Items.diamond_chestplate && chest.getItemDamage() == 120);
+    }
+
+    private static NBTTagCompound equipTag(int slot, ItemStack stack) {
+        NBTTagCompound tag = stack.writeToNBT(new NBTTagCompound());
+        tag.setByte("Slot", (byte) slot);
+        return tag;
     }
 
     // ---------------------------------------------------------------------------------------------------------

@@ -137,25 +137,42 @@ public class BlockDualVerticalTest {
     }
 
     @Test
-    public void createTileEntityMapsMetadataToTileEntityClasses() {
+    public void metadataConstantsAreFrozen() {
+        assertEquals("the shell constructor metadata is a save format", 0, BlockDualVertical.META_SHELL_CONSTRUCTOR);
+        assertEquals("the shell storage metadata is a save format", 1, BlockDualVertical.META_SHELL_STORAGE);
+        assertEquals("the treadmill metadata is a save format", 2, BlockDualVertical.META_TREADMILL);
+    }
+
+    @Test
+    public void createTileEntityMapsEachConstantToItsType() {
+        assertTrue(
+            this.block.createTileEntity(
+                this.world,
+                BlockDualVertical.META_SHELL_CONSTRUCTOR) instanceof TileEntityShellConstructor);
+        assertTrue(
+            this.block
+                .createTileEntity(this.world, BlockDualVertical.META_SHELL_STORAGE) instanceof TileEntityShellStorage);
+        assertTrue(
+            this.block.createTileEntity(this.world, BlockDualVertical.META_TREADMILL) instanceof TileEntityTreadmill);
+    }
+
+    @Test
+    public void createTileEntityStillMapsUnknownMetadataToTheConstructorTile() {
         assertTrue(this.block.createNewTileEntity(this.world, 0) instanceof TileEntityShellConstructor);
-        assertTrue(this.block.createTileEntity(this.world, 0) instanceof TileEntityShellConstructor);
-        assertTrue(this.block.createTileEntity(this.world, 1) instanceof TileEntityShellStorage);
-        assertTrue(this.block.createTileEntity(this.world, 2) instanceof TileEntityTreadmill);
         assertTrue(
             "unknown metadata must fall back to the constructor tile",
             this.block.createTileEntity(this.world, 7) instanceof TileEntityShellConstructor);
     }
 
     @Test
-    public void getPickBlockUsesWorldMetadataAndThePlacerItem() {
-        when(this.world.getBlockMetadata(4, 5, 6)).thenReturn(1);
+    public void pickBlockAndItemDamageAgreeWithTheConstants() {
+        when(this.world.getBlockMetadata(4, 5, 6)).thenReturn(BlockDualVertical.META_SHELL_STORAGE);
 
         ItemStack picked = this.block.getPickBlock(null, this.world, 4, 5, 6);
 
         assertEquals(Sync.itemBlockPlacer, picked.getItem());
         assertEquals(1, picked.stackSize);
-        assertEquals(1, picked.getItemDamage());
+        assertEquals(BlockDualVertical.META_SHELL_STORAGE, picked.getItemDamage());
     }
 
     @Test
@@ -305,7 +322,7 @@ public class BlockDualVerticalTest {
         when(this.world.getTileEntity(10, 64, 11)).thenReturn(back);
         when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
 
-        this.block.breakBlock(this.world, 10, 64, 11, this.block, 2);
+        this.block.breakBlock(this.world, 10, 64, 11, this.block, BlockDualVertical.META_TREADMILL);
 
         verify(this.world).playAuxSFX(2001, 10, 64, 10, Block.getIdFromBlock(Sync.blockDualVertical));
         verify(this.world).setBlockToAir(10, 64, 10);
@@ -333,7 +350,7 @@ public class BlockDualVerticalTest {
 
         this.world.isRemote = true;
 
-        this.block.breakBlock(this.world, 10, 64, 10, this.block, 0);
+        this.block.breakBlock(this.world, 10, 64, 10, this.block, BlockDualVertical.META_SHELL_CONSTRUCTOR);
 
         verify(this.world).playAuxSFX(2001, 10, 65, 10, Block.getIdFromBlock(Sync.blockDualVertical));
         verify(this.world).setBlockToAir(10, 65, 10);
@@ -348,7 +365,7 @@ public class BlockDualVerticalTest {
         when(this.world.getTileEntity(10, 64, 10)).thenReturn(bottom);
         when(this.world.getTileEntity(10, 65, 10)).thenReturn(null);
 
-        this.block.breakBlock(this.world, 10, 64, 10, this.block, 1);
+        this.block.breakBlock(this.world, 10, 64, 10, this.block, BlockDualVertical.META_SHELL_STORAGE);
 
         verify(this.world, never()).spawnEntityInWorld(any(Entity.class));
         verify(this.world, never()).setBlockToAir(anyInt(), anyInt(), anyInt());

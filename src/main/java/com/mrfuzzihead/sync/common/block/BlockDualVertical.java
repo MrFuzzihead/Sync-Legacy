@@ -51,6 +51,15 @@ import morph.api.Api;
 
 public class BlockDualVertical extends BlockContainer {
 
+    /**
+     * Block metadata, and the matching placer item damage.
+     * <p>
+     * These values are written into every chunk and into item damage. Do not renumber.
+     */
+    public static final int META_SHELL_CONSTRUCTOR = 0;
+    public static final int META_SHELL_STORAGE = 1;
+    public static final int META_TREADMILL = 2;
+
     public static int renderPass;
 
     public BlockDualVertical() {
@@ -77,11 +86,11 @@ public class BlockDualVertical extends BlockContainer {
 
     public TileEntity createTileEntity(World world, int metadata) {
         switch (metadata) {
-            case 0:
+            case META_SHELL_CONSTRUCTOR:
                 return new TileEntityShellConstructor();
-            case 1:
+            case META_SHELL_STORAGE:
                 return new TileEntityShellStorage();
-            case 2:
+            case META_TREADMILL:
                 return new TileEntityTreadmill();
             default:
                 return this.createNewTileEntity(world, metadata);
@@ -484,7 +493,8 @@ public class BlockDualVertical extends BlockContainer {
                             new ItemStack(
                                 Sync.itemBlockPlacer,
                                 1,
-                                dualVertical instanceof TileEntityShellConstructor ? 0 : 1));
+                                dualVertical instanceof TileEntityShellConstructor ? META_SHELL_CONSTRUCTOR
+                                    : META_SHELL_STORAGE));
                         entityitem.delayBeforeCanPickup = 10;
                         world.spawnEntityInWorld(entityitem);
                     }
@@ -622,7 +632,7 @@ public class BlockDualVertical extends BlockContainer {
                         treadmill.xCoord + d,
                         treadmill.yCoord + d1,
                         treadmill.zCoord + d2,
-                        new ItemStack(Sync.itemBlockPlacer, 1, 2));
+                        new ItemStack(Sync.itemBlockPlacer, 1, META_TREADMILL));
                     entityitem.delayBeforeCanPickup = 10;
                     world.spawnEntityInWorld(entityitem);
                 }
