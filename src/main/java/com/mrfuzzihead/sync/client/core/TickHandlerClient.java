@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map.Entry;
 
 import net.minecraft.client.Minecraft;
@@ -293,66 +294,29 @@ public class TickHandlerClient {
                     }
 
                     GL11.glPushMatrix();
-                    double radialAngle = -720.0;
-                    if (mag > magAcceptance) {
-                        double aSin = Math.toDegrees(Math.asin(Sync.proxy.tickHandlerClient.radialDeltaX));
-                        if (Sync.proxy.tickHandlerClient.radialDeltaY >= 0.0
-                            && Sync.proxy.tickHandlerClient.radialDeltaX >= 0.0) {
-                            radialAngle = aSin;
-                        } else if (Sync.proxy.tickHandlerClient.radialDeltaY < 0.0
-                            && Sync.proxy.tickHandlerClient.radialDeltaX >= 0.0) {
-                                radialAngle = 90.0 + (90.0 - aSin);
-                            } else if (Sync.proxy.tickHandlerClient.radialDeltaY < 0.0
-                                && Sync.proxy.tickHandlerClient.radialDeltaX < 0.0) {
-                                    radialAngle = 180.0 - aSin;
-                                } else if (Sync.proxy.tickHandlerClient.radialDeltaY >= 0.0
-                                    && Sync.proxy.tickHandlerClient.radialDeltaX < 0.0) {
-                                        radialAngle = 270.0 + (90.0 + aSin);
-                                    }
-                    }
-
-                    if (mag > 0.9999999) {
-                        mag = Math.round(mag);
-                    }
+                    double radialAngle = RadialMenuSelection.radialAngle(
+                        Sync.proxy.tickHandlerClient.radialDeltaX,
+                        Sync.proxy.tickHandlerClient.radialDeltaY);
 
                     GL11.glDepthMask(true);
                     GL11.glEnable(2929);
                     GL11.glEnable(3008);
-                    ArrayList<ShellState> selectedShells = new ArrayList<>(this.shells);
-                    Collections.sort(selectedShells);
-
-                    for (int i = selectedShells.size() - 1; i >= 0; i--) {
-                        ShellState state = selectedShells.get(i);
-                        if (state.playerState == null || state.dimension != mc.theWorld.provider.dimensionId
-                            && (Sync.config.getSessionInt("allowCrossDimensional") == 0
-                                || Sync.config.getSessionInt("allowCrossDimensional") == 1
-                                    && (state.dimension == 1 && mc.theWorld.provider.dimensionId != 1
-                                        || state.dimension != 1 && mc.theWorld.provider.dimensionId == 1))) {
-                            selectedShells.remove(i);
-                        }
-
-                        if (this.lockedStorage != null && this.lockedStorage.xCoord == state.xCoord
-                            && this.lockedStorage.yCoord == state.yCoord
-                            && this.lockedStorage.zCoord == state.zCoord
-                            && this.lockedStorage.getWorldObj().provider.dimensionId == state.dimension) {
-                            selectedShells.remove(i);
-                        }
-                    }
+                    ArrayList<ShellState> orderedShells = new ArrayList<>(this.shells);
+                    Collections.sort(orderedShells);
+                    List<ShellState> selectedShells = RadialMenuSelection.visibleShells(
+                        orderedShells,
+                        this.lockedStorage,
+                        Sync.config.getSessionInt("allowCrossDimensional"),
+                        mc.theWorld.provider.dimensionId);
 
                     ShellState selected = null;
                     Sync.proxy.tickHandlerClient.forceRender = true;
 
                     for (int i = 0; i < selectedShells.size(); i++) {
-                        double angle = (Math.PI * 2) * i / selectedShells.size();
-                        angle -= Math.toRadians(90.0);
-                        float leeway = 360.0F / selectedShells.size();
-                        boolean selectedState = false;
-                        if (mag > magAcceptance * 0.75 && (i == 0
-                            && (radialAngle < leeway / 2.0F && radialAngle >= 0.0
-                                || radialAngle > 360.0F - leeway / 2.0F)
-                            || i != 0 && radialAngle < leeway * i + leeway / 2.0F
-                                && radialAngle > leeway * i - leeway / 2.0F)) {
-                            selectedState = true;
+                        double angle = RadialMenuSelection.placementAngle(i, selectedShells.size());
+                        boolean selectedState = RadialMenuSelection
+                            .isHighlighted(i, selectedShells.size(), radialAngle, mag);
+                        if (selectedState) {
                             selected = selectedShells.get(i);
                         }
 

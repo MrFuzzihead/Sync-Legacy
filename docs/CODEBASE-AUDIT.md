@@ -1,0 +1,804 @@
+# Sync-Legacy — Codebase Audit & Test-Confidence Plan
+
+| | |
+|---|---|
+| **Repository** | `MrFuzzihead/Sync-Legacy` |
+| **Branch** | `refactor/codebase-audit` (cut from `main` @ `d88b76f`) |
+| **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
+| **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
+| **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. Current figures are in the implementation log. |
+| **Audit date** | 2025-12-13 |
+
+### How this audit was produced
+
+Five parallel analysis runs covered correctness, performance/client, refactoring/dead code, architecture/API/compatibility,
+and test strategy. The correctness sweep was completed by hand afterwards (the dedicated bug-finding run was
+interrupted), and every finding in §1 and §2 below was re-read against the cited source before being recorded. Where a
+finding depends on framework behavior (FML 1.7.10, iChunUtil), the resolved dependency bytecode was inspected.
+
+**Verification legend**
+
+- ✅ **verified** — read in the cited source (and, for framework claims, in the resolved dependency bytecode).
+- ⚠️ **needs runtime confirmation** — sound reasoning from the code, but the exact in-game symptom depends on FML/Minecraft behavior.
+- 🤖 **agent-reported** — from the parallel runs; consistent with the surrounding code, not independently re-traced line by line.
+
+---
+
+## 0. Executive summary
+
+### 0.1 The ten things that matter most
+
+| # | Finding | Severity | Effort | Status |
+|---|---|---|---|---|
+| 1 | **SEC-1** `PacketUpdatePlayerOnZoomFinish` teleports the player to client-supplied coordinates with no validation — arbitrary teleport / protection bypass | Critical | S | ✅ Batch 1 |
+| 2 | **SEC-2** `PacketSession` runs its `readFrom` on the receiving side and writes attacker-chosen values into the global `Sync.config` session; any client can rewrite server gameplay rules | Critical | S | ✅ Batch 1 |
+| 3 | **BUG-1** `writeToNBT` blanks the stored owner and inventory while `canSavePlayer > 0` — an autosave in that 3-second window permanently destroys a backup shell | High | S | ✅ Batch 1 |
+| 4 | **PERF-1** `PacketShellState.handleClient` never de-duplicates (class has no `equals`), so the client shell list grows without bound and re-renders duplicates every frame | High | S | ✅ Batch 1 |
+| 5 | **BUG-2** The radial-menu filter removes the same index twice; with the origin shell at the last index this throws `IndexOutOfBoundsException` from the render tick | High | S | ✅ Batch 1 |
+| 6 | **SEC-3** The server never enforces `allowCrossDimensional`, the End restriction, or proximity on a manual sync — all of it is client-side policy | High | S | ⏳ Batch 2 |
+| 7 | **ARCH-1** Waila and AE2 IMC payloads still name the pre-port packages (`sync.client.…`, `sync.common.…`), so both integrations are dead | High | S | ✅ Batch 1 |
+| 8 | **ARCH-2** The README-documented treadmill IMC targets `"Sync"` while the modid is `"sync"`; FML IMC is case-sensitive, so third-party registration never arrives | High | S | ✅ Batch 1 |
+| 9 | **BUG-3** All packet handlers execute on the netty thread (iChunUtil has no main-thread hop) and mutate tile entities, players and world state from there | High | M | ⏳ Batch 3 |
+| 10 | **PERF-2** `ShellHandler.isShellAlreadyRegistered` is an O(S) multimap scan called every tick per block, and every treadmill runs an entity AABB query per tick even when idle | Medium‑High | S/M | ⏳ Batch 2 (registry half) |
+
+### 0.2 What is actually healthy (do not "fix" these)
+
+- **The shell registry and packet codecs are genuinely well covered** — `common/shell` is at 98.8 % line / 97.9 % branch, `common/item` 93.2 %, `api` 100 %, `common/packet` 73.8 % line. All ten codecs round-trip; `PacketSyncRequest.execute` has 14 tests.
+- **No TODO/FIXME/HACK and no commented-out code anywhere in `src`**, no unused imports (546 imports checked), no orphan textures, and every `en_US` key has a live producer.
+- **The NBT schema is small and additive-friendly** (`boolean`/`string`/`tag` fields only), so a `WorldSavedData` can be added later without a migration.
+- **The save format identifiers are stable** (`Sync_TEShellConstructor/Storage/Treadmill`, one block name + metadata 0/1/2) and worth freezing behind constants with a "do not rename" comment.
+- **The unit-test harness is real**, not decorative: Java 8 toolchain pinned to match bytecode, `mockito-inline` for final/static mocking, JaCoCo wired into `check`, and a dedicated game-test mod that never ships.
+
+### 0.3 The honest headline about test confidence
+
+The suite is not thin — it is **unevenly deep**. 92 % of the uncovered lines are worth closing and **69 % of them need no game at all**. Two problems dominate:
+
+1. The tests pin *getters and codecs* but not the two state machines that implement the product: the **resync tick loop** (`resyncPlayer` 60/40/30/25/0/−10) and **shell storage occupancy**. `TileEntityShellStorage.updateEntity` is at 0 %; no test ever drives `resyncPlayer`.
+2. The in-game harness is a **synchronous smoke test**. `ServerGameTests` runs entirely inside `FMLServerStartedEvent` with no tick in between and no player in the world, so nothing time-dependent — construction progress, treadmill power, death → resync, chunk tickets, save/restart — has ever executed in a real server.
+
+§7 turns that into an executable plan; §8 sequences it.
+
+---
+
+## Implementation log
+
+Status is updated after each batch is implemented and verified with `./gradlew spotlessCheck check` (tests + coverage
+floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0 % branch**.
+
+| Batch | Items | State | Verification | Coverage after |
+|---|---|---|---|---|
+| 1 | SEC-1, SEC-2, BUG-1, BUG-2, BUG-9, BUG-10, PERF-1, REF-8, ARCH-1, ARCH-2, ARCH-5 (validation half) | ✅ complete | `spotlessCheck`, `check`, 289 tests | 62.4 % line / 47.2 % branch |
+| 2 | SEC-3, BUG-4, BUG-5, BUG-6, BUG-7, BUG-8, BUG-11, BUG-12, PERF-2, PERF-3 | planned | — | — |
+| 3 | BUG-3, REF-1…REF-7, REF-9…REF-19, PERF-4, PERF-5 | planned | — | — |
+| 4 | Test-coverage phases 1–3 (resync/storage state machines, gameTest step queue, harness upgrades) | planned | — | — |
+
+### Batch 1 — what actually changed
+
+| Item | Change | Tests |
+|---|---|---|
+| SEC-1 | `PacketUpdatePlayerOnZoomFinish.execute` now rejects anything but an `EntityPlayerMP`, requires an entry in `ShellHandler.syncInProgress`, and takes the arrival position from the origin shell recorded at request time. **The packet fields are retained unchanged for wire compatibility and deliberately ignored.** Unsolicited packets are a complete no-op. | +5 in `PacketUpdatePlayerOnZoomFinishTest` |
+| SEC-2 | `PacketSession.readFrom` always drains the four ints but applies them only when `side == Side.CLIENT`; `execute` only remaps the recipe on the client. Wire format untouched. | +3 in `PacketSessionTest` |
+| BUG-1 | `TileEntityDualVertical.writeToNBT` always persists the real `playerName`/`playerNBT`; `TileEntityShellStorage.writeToNBT` always persists `syncing`. A save inside the 60-tick sync window can no longer erase a shell. | 2 rewritten, +1 round-trip |
+| BUG-9 | `writeShellStateData` writes the inventory tag only for non-constructors, matching `PacketShellState.readFrom`; constructor payloads are now fully consumed. | 1 rewritten |
+| PERF-1 | New `PacketShellState.upsertShell(List, ShellState)` replaces the always-false `contains()` loop: one comparison pass, in-place replacement, reused preview entity. | +3 in `PacketShellStateUpsertTest` |
+| BUG-2 + REF-8 | New `client/core/RadialMenuSelection` (pure, no MC/GL) owns the visibility policy, angle math and hit-testing; both duplicated call sites now use it and the double `remove(i)` is gone. | +11 in `RadialMenuSelectionTest` |
+| ARCH-1 | Waila payload is now `com.mrfuzzihead.sync.client.HUDHandlerSync.callbackRegister`; both AE2 payloads are generated from `Class.getName()` so a future repackage cannot go stale. | `SyncMetadataTest` resolves both |
+| ARCH-2 / BUG-10 | README targets `"sync"` with an explicit case-sensitivity note; `@Instance("sync")`; `MOD_ID` constant added. | `SyncMetadataTest` |
+| ARCH-5 (part) | `Sync.registerTreadmillEntity` validates null/empty names, negative power, player classes and non-`EntityLiving` classes, and keeps sender attribution in the IMC path. | +5 in `SyncMetadataTest` |
+
+Deviations recorded for review: SEC-1 was implemented as *server-authoritative position with the fields retained*
+rather than removing the wire fields, to avoid a protocol change while still eliminating the exploit. `ARCH-5` is
+only half done — the typed `SyncAPI` (ARCH-4) and the subclass-aware map lookup are still open.
+
+---
+
+## 1. Correctness bugs
+
+Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior in normal play; **Medium** = wrong in an edge case or a config-dependent path; **Low** = cosmetic/robustness.
+
+| ID | Severity | Finding | Location |
+|---|---|---|---|
+| BUG-1 | High | ✅ **Fixed (batch 1)** — owner and inventory are persisted unconditionally | `common/tileentity/TileEntityDualVertical.java:343-353` |
+| BUG-2 | High | ✅ **Fixed (batch 1)** — single-pass filter in `RadialMenuSelection` | `client/core/TickHandlerClient.java:324-341`, `common/core/EventHandler.java:84-101` |
+| BUG-3 | High | Packet handlers run on the netty I/O thread and mutate world/player state there | all of `common/packet/*` + iChunUtil `ChannelHandler$PacketExecuter` |
+| BUG-4 | Medium | `LivingDeathEvent` is never canceled, so the death (and its item drops) still happens before the resync | `common/core/EventHandler.java:282-320` |
+| BUG-5 | Medium | `keepInventory` game rule is flipped globally and restored outside any `try`/`finally` | `TileEntityDualVertical.java:190-220` |
+| BUG-6 | Medium | `DamageSource.outOfWorld.damageType` is mutated globally and restored outside any `try`/`finally` | `BlockDualVertical.java:125-130`, `:581-584` |
+| BUG-7 | Medium | `powerOutput()` dereferences the treadmill map without a null check; the client latch path casts to `EntityLiving` without `instanceof` | `TileEntityTreadmill.java:371-372`, `:62-70`, `:111-127` |
+| BUG-8 | Medium | `ChunkLoadHandler` caches `null` tickets, then `isAlreadyChunkLoaded` treats `containsKey` as success — the shell never retries | `common/core/ChunkLoadHandler.java:78-115` |
+| BUG-9 | Medium | ✅ **Fixed (batch 1)** — write side now matches the read side for constructors | `TileEntityDualVertical.java:382-384` vs `PacketShellState.java:58-60` |
+| BUG-10 | Medium | ✅ **Fixed (batch 1)** — `@Instance("sync")` matches the modid | `common/Sync.java:68` |
+| BUG-11 | Low | Comparator override overflows to `Integer.MAX_VALUE` when `shellConstructionPowerRequirement < 15` | `BlockDualVertical.java:637-648` |
+| BUG-12 | Low | `ratioRF = 0` (a legal config value) yields `Infinity` → `Integer.MAX_VALUE` RF from a treadmill | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
+| BUG-13 | Low | A shell placed on a non-opaque block is deleted without an item drop | `BlockDualVertical.java:413-421` |
+| BUG-14 | Low | `removedByPlayer`/`onNeighborBlockChange` assume the pair exists; a half without a pair leaks the block | `BlockDualVertical.java:413-435` |
+| BUG-15 | Low | `acceptableRemoteVersions = "[4.0.0,4.1.0)"` versus a git-hash build version may make FML reject identical dev builds | `common/Sync.java:65` |
+
+### BUG-1 — a world save during a sync destroys the backup body ✅ **FIXED (batch 1)**
+
+`PacketSyncRequest` sets `originShell.canSavePlayer = -1`. On the next tick `updateEntity` turns that into `60` and counts down (`TileEntityDualVertical.java:289-295`), so for exactly 60 ticks (3 s at 20 TPS) `canSavePlayer > 0`. While that is true:
+
+```java
+// TileEntityDualVertical.java:349-351
+tag.setString("playerName", this.canSavePlayer > 0 ? "" : this.playerName);
+tag.setTag("playerNBT", this.canSavePlayer > 0 ? new NBTTagCompound() : this.playerNBT);
+```
+
+`writeToNBT` is the **disk** serializer as well as the description-packet serializer. Autosave runs every 900 ticks, `/save` is manual, and a crash-restore is possible. Any save landing in that window persists an ownerless, inventory-less shell — the player's backup life is silently gone.
+
+The same suppression is shipped to clients via `getDescriptionPacket` (`:337-341`), so nearby clients also see the shell empty for those 3 s.
+
+**Fix:** stop overloading one int for "suppress network sync" and "suppress persistence". Persist the real NBT always; mark the transient suppression in a field that `writeToNBT` does not persist, and give the description packet its own slim serializer (see PERF-6).
+
+### BUG-2 — double removal in the radial filter ✅ **FIXED (batch 1)**
+
+```java
+// TickHandlerClient.java:324-341 (identical logic in EventHandler.java:84-101)
+for (int i = selectedShells.size() - 1; i >= 0; i--) {
+    ShellState state = selectedShells.get(i);
+    if (state.playerState == null || state.dimension != mc.theWorld.provider.dimensionId && (...)) {
+        selectedShells.remove(i);          // shift: index i now holds the element that was at i+1
+    }
+    if (this.lockedStorage != null && this.lockedStorage.xCoord == state.xCoord && ...) {
+        selectedShells.remove(i);          // removes a DIFFERENT element
+    }
+}
+```
+
+Two independent consequences:
+
+- When both conditions match the same element, the second `remove(i)` deletes the element that was previously at `i+1` (already filtered), i.e. a shell silently disappears from the radial menu.
+- When the matching element is at the last index (`i == size-1`), the second `remove(i)` is out of bounds → `IndexOutOfBoundsException` **inside `RenderTickEvent`**, which is logged and re-thrown every frame while the menu is open.
+
+The second condition is the origin storage, which is always one of the player's own shells and is present in the list sent on entry — so the collision is the normal case, not a corner case.
+
+**Fix:** one pass, at most one removal per index (`i--` already handles the shift), or build the filtered list once per packet instead of once per frame (PERF-7).
+
+### BUG-3 — packet handlers execute off the server thread ✅ (framework), ⚠️ (symptom severity)
+
+Verified in the resolved `iChunUtil-229060-2338149.jar`:
+
+- `ChannelHandler.getChannelHandlers` calls `NetworkRegistry.newChannel(name, handler)`, which produces an `EnumMap<Side, FMLEmbeddedChannel>` with **both** sides using the same codec, then installs `PacketExecuter` into each pipeline.
+- `PacketExecuter.channelRead0` resolves the `EntityPlayer` and calls `packet.execute(side, player)` **directly** — there is no `MinecraftServer.func_152344_a` / `IThreadListener` hop and no direction whitelist.
+
+Consequences traced through this mod's handlers:
+
+- `PacketSyncRequest.execute` writes TE NBT, calls `markBlockForUpdate`, `EntityPlayerMP.writeToNBT` and `MinecraftForge.EVENT_BUS.post` off-thread.
+- `PacketNBT.readFrom` / `PacketShellState.readFrom` mutate fields from the I/O thread.
+- Any registered packet is accepted from either direction, which is what makes SEC-1/SEC-2 reachable.
+
+**Fix:** one dispatcher used by every `execute`/`readFrom` that has side effects: `if (side.isServer()) MinecraftServer.getServer().func_152344_a(runnable) with a size/field validation gate`, and reject client-bound packets that arrive on the server.
+
+### BUG-4 — death is never canceled, so drops and death both happen ⚠️
+
+`onLivingDeath` (`EventHandler.java:282-320`) finds a shell, restores health to 20, sets `isDeathSyncing`, and queues the resync — but never calls `event.setCanceled(true)`. `LivingDeathEvent` *is* `@Cancelable` in 1.7.10 and Forge's `ForgeHooks.onLivingDeath` returns early when it is canceled. Nothing in this mod handles `PlayerDropsEvent` (the only occurrence is the deliberate `FakePlayer` drop simulation in `BlockDualVertical`).
+
+So the dying body still drops its inventory into the world, and then the resync restores the *shell's* stored snapshot into the new body. The player therefore ends up with both the shell's gear and the dropped gear available to anyone nearby, plus the death is recorded in stats/scoreboard — which is also the wrong foundation for the hardcore "extra life" promise.
+
+**Fix:** cancel the event when a shell is found, and add a regression test that `PlayerDropsEvent` is not posted for a player in `syncInProgress`. Confirm the hardcore ban path afterwards.
+
+### BUG-5 / BUG-6 — global state mutated without `try`/`finally` ✅
+
+```java
+// TileEntityDualVertical.java:193-220
+boolean keepInv = world.getGameRules().getGameRuleBooleanValue("keepInventory");
+world.getGameRules().setOrCreateGameRule("keepInventory", "false");
+EntityPlayerMP dummy = new EntityPlayerMP(...);
+dummy.clonePlayer(player, false);
+...
+world.getGameRules().setOrCreateGameRule("keepInventory", keepInv ? "true" : "false");
+```
+
+If the `EntityPlayerMP` constructor or `clonePlayer` throws (mods do this), the **server-wide** `keepInventory` gamerule stays `false` for everyone, permanently. The same shape appears in `BlockDualVertical` with `DamageSource.outOfWorld.damageType` (a mutable singleton), which leaves every subsequent death message reading `"shellConstruct"` / `"syncFail"`.
+
+**Fix:** `try`/`finally`, four lines each. The tests in §7.2 make both a red build.
+
+### BUG-7 — unguarded treadmill lookups ✅
+
+```java
+// TileEntityTreadmill.java:371-372
+power = Sync.treadmillEntityHashMap.get(this.latchedEnt.getClass()).intValue();
+```
+
+`isEntityValidForTreadmill` protects the *server* latch, but the client latch paths (`updateEntity` at `:62-70` and `:111-127`) take an entity id out of NBT, look it up, and cast to `EntityLiving` with no `instanceof`. Entity ids are recycled across restarts, so a dropped item, arrow or mod entity can become `latchedEnt`. Then:
+
+- the cast throws `ClassCastException` on the client (NPE if the entity is not living), or
+- `powerOutput()` throws `NullPointerException` for any class missing from the map — reachable from WAILA's tooltip and from `TileEntityDualVertical.powerAmount()` in the same frame.
+
+**Fix:** resolve with `Entity e = getEntityByID(id); if (e instanceof EntityLiving && isEntityValidForTreadmill(e)) {...} else { latchedEntId = -1; latchedEnt = null; }`, and `Integer p = map.get(cls); if (p == null) return 0;`.
+
+### BUG-8 — a lost chunk ticket permanently disables that shell's chunk loading ✅
+
+```java
+// ChunkLoadHandler.java:72-108
+Ticket ticket = null;
+if (!isAlreadyChunkLoaded(...)) { ticket = ForgeChunkManager.requestTicket(Sync.instance, world, Type.NORMAL); ... }
+shellTickets.put(dv, ticket);                       // may store null
+...
+// :114
+return shellTickets.containsKey(dualVertical) || ...;
+```
+
+Forge returns `null` when the per-mod ticket quota (default 200) is exhausted, or when tickets are already being released. After that, `containsKey` is `true` forever, so the shell is never retried and never chunk-loaded — which, combined with the memory-only registry (ARCH-6), is exactly how a player loses an "extra life" without any error.
+
+**Fix:** never store a null ticket, and require a non-null value in `isAlreadyChunkLoaded`. Also see PERF-3: the ticket is requested *before* the `allowChunkLoading` check.
+
+### BUG-9 — the constructor payload has a stray tag on the wire ✅ **FIXED (batch 1)**
+
+`writeShellStateData` (`TileEntityDualVertical.java:368-386`) unconditionally calls `ByteBufUtils.writeTag(...)`, while `PacketShellState.readFrom` only reads it when `!isConstructor`. `PacketShellStateTest:103-104` already documents this with `assertTrue(buffer.readableBytes() > 0)` and a comment.
+
+It does not corrupt the stream today because iChunUtil frames each packet with a length prefix, but it wastes ~200 bytes per constructor shell per roster refresh and it is a trap for the next person who adds a field. **Fix:** guard the write with the same condition. This is a wire change for constructor packets only, so ship it deliberately and rewrite the pinned test (see TEST-2).
+
+### BUG-10..15 (lower severity) ✅
+
+- **BUG-10** `@Instance("Sync")` vs `modid = "sync"` — worked around by FML, but it is the same casing defect that makes ARCH-2 silent, and any future `@Instance`-based lookup will disagree with `Loader.isModLoaded("sync")`.
+- **BUG-11** `getComparatorInputOverride` computes `requirement / 15` as integer division, then `float / 0`. No crash (`+Infinity` → `(int)` saturates), but with a legal config below 15 the comparator reports a signal far above 15. Clamp with `Math.max(1, requirement / 15)` and cap the result at 15.
+- **BUG-12** `powerOutput() / ratioRF` with `ratioRF == 0` (the property minimum is 0) gives `Infinity`, then `(int)` saturates to `Integer.MAX_VALUE` into every adjacent `IEnergyHandler`. Change the minimum to 1 and clamp at the use site.
+- **BUG-13** `onNeighborBlockChange` deletes the bottom half when the block *below* is not an opaque cube (`isOpaqueCube()`), which includes glass, slabs and farmland. The deletion path drops nothing because only `removedByPlayer` drops.
+- **BUG-14** Both `removedByPlayer` and `breakBlock` assume the partner TE is present. A half orphaned by a chunk edit, `/setblock`, or a worldgen mod is never cleaned up.
+- **BUG-15** `acceptableRemoteVersions` is compared with `DefaultArtifactVersion(Tags.VERSION)`. In a tagged build (`4.0.1`) the range matches. In a dev build the version is a git hash (`c80a603-feature-…`), which sorts below `4.0.0`, so two identical dev clients may reject each other. ⚠️ worth a two-machine test; the fix is `"*"` (the wire format, not the version, is what matters) or generating the range from the same token.
+
+---
+
+## 2. Security and client-trusted data
+
+Threat model: a player running a modified client can send **any** registered packet on the `Sync` channel, with **any** field values (BUG-3). Nothing below requires access to the server console.
+
+### SEC-1 — `PacketUpdatePlayerOnZoomFinish` is an unvalidated teleport ✅ **Critical — FIXED (batch 1)**
+
+```java
+// PacketUpdatePlayerOnZoomFinish.java:48-55
+player.setLocationAndAngles(this.posX, this.posY, this.posZ, this.rotationYaw, this.rotationPitch);
+FMLCommonHandler.instance().getMinecraftServerInstance().getConfigurationManager()
+    .syncPlayerInventory((EntityPlayerMP) player);
+```
+
+Eight raw values straight off the wire. No check that a zoom/animation ever started, that the destination corresponds to a shell tile entity, or that the player is anywhere near anything. One packet moves the player anywhere in their current dimension — through walls, into unloaded chunks, into protected regions, bypassing every region/claim protection that trusts position.
+
+**Fix:** the packet should carry no coordinates. The server already knows the destination (`targetShell` in `PacketSyncRequest`); this packet should only mean "client animation finished" and the resync should read the tile entity's own position and `face`. A range clamp is a second layer, not the fix.
+
+### SEC-2 — `PacketSession` lets any client rewrite server gameplay config ✅ **Critical — FIXED (batch 1)**
+
+```java
+// PacketSession.java:20-29
+public void readFrom(ByteBuf buffer, Side side) {
+    Sync.config.updateSession("shellConstructionPowerRequirement", buffer.readInt());
+    Sync.config.updateSession("allowCrossDimensional", buffer.readInt());
+    Sync.config.updateSession("overrideDeathIfThereAreAvailableShells", buffer.readInt());
+    Sync.config.updateSession("hardMode", buffer.readInt());
+}
+public void execute(Side side, EntityPlayer player) { Sync.mapHardmodeRecipe(); }
+```
+
+The channel is registered on both sides with one codec and no direction filter (verified in iChunUtil bytecode). The server broadcasts this packet on login, but nothing distinguishes an inbound one, and `readFrom` — which runs on the *receiving* side — is the mutator. A client can therefore set `shellConstructionPowerRequirement = 0` (which removes the progress gate in `PacketSyncRequest.java:86`), flip `allowCrossDimensional`, or flip `hardMode` and have the server rebuild the Sync Core recipe with a beacon.
+
+**Fix:** make the config sync a distinct server→client packet whose `readFrom` performs no side effects, reject it when `side == Side.SERVER`, and validate every range before `updateSession`.
+
+### SEC-3 — the entire cross-dimension policy is client-side ✅ **High**
+
+`PacketSyncRequest.execute` validates only:
+
+1. both worlds are loaded,
+2. both tile entities are `TileEntityDualVertical`,
+3. both `getPlayerName()` values match the sender,
+4. the target is finished (`constructionProgress >= requirement`) or the storage is `syncing`.
+
+It does **not** check `allowCrossDimensional`, the End restriction, `player.dimension == dimID`, or any distance. Those live in `EventHandler.onKeyEvent:86-92` (the radial menu) and in the death path. A modified client sends one `PacketSyncRequest` with `dimID = 0, shellDimID = 1` and travels into the End regardless of configuration — the exact case the config comment warns about.
+
+It also means a player can trigger a sync from any of their own storage blocks while standing anywhere on the map: a free long-range teleport that additionally writes their inventory NBT into a block they are nowhere near.
+
+**Fix:** replicate the policy on the server before accepting: `player.dimension == dimID`, `getDistanceSq(x+0.5, y, z+0.5) < 4`, `allowCrossDimensional` (including the End special case), and a new dimension blacklist (FEAT-3). Resolve `top` to the bottom half before mutating — a request addressed to the upper half skips the whole resync block (`if (!this.top …)`) and leaves the player in permanent limbo.
+
+### SEC-4 — client-only payloads accepted on the server ✅ High (crash class)
+
+`PacketZoomCamera.readFrom` writes into `Sync.proxy.tickHandlerClient.*`; that field is declared on `CommonProxy` but only assigned in `ClientProxy`, so a dedicated server receiving this packet dereferences `null`. `PacketNBT.execute` calls a `@SideOnly(CLIENT)` method that FML's `SideTransformer` strips from server classes → `NoSuchMethodError`. Both are reachable by a client that sends a server-bound packet of the wrong type.
+
+Also: `PacketNBT.readFrom` accepts an arbitrary-depth `NBTTagCompound`; 1.7.10's `CompressedStreamTools.read` has no depth limit, so a crafted tag can `StackOverflowError` the handler thread. ⚠️ exact failure mode (disconnect vs crash report) needs a live test.
+
+**Fix:** `if (side != Side.CLIENT) return;` at the top of every client-only `readFrom`/`execute`, plus one size/depth cap for inbound NBT tags.
+
+### SEC-5 — `CommandSync` is incidental rather than deliberate ✅ Low
+
+`getRequiredPermissionLevel()` is not overridden, so it relies on `CommandBase`'s implicit 4. `args.length == 1` (`/sync clear`) falls through to the *clear* usage string, and `getCommandUsage` returns the raw translation key (`"chat.command.sync.usage"`), which vanilla prints verbatim. `getPlayer()` resolves online players only, so a player stuck out of the game cannot be cleared at all.
+
+**Fix:** override the permission level, route on `args.length` before `args[0]`, translate the usage string, and accept offline names once ARCH-6 lands.
+
+---
+
+## 3. Performance
+
+Measured baseline: none (no profiler run). Every item states its cost model so it can be prioritized without a flame graph. Items marked ⚠️ should be confirmed on a busy test server before optimizing.
+
+### Server-side hot paths
+
+| ID | Finding | Location | Cost model |
+|---|---|---|---|
+| PERF-1 | Client shell list grows without bound — duplicates every entry on every packet | `PacketShellState.java:86-104` | ✅ **Fixed (batch 1)** |
+| PERF-2 | `isShellAlreadyRegistered` is `containsValue` on a `HashMultimap` | `ShellHandler.java:54-56` | Θ(C×S) per tick (50 tiles × 200 shells = 10 k comparisons/tick) |
+| PERF-3 | Chunk ticket requested *before* the `allowChunkLoading` check, then defeated by reflection | `ChunkLoadHandler.java:72-108` | 1 ticket + 1 map entry per shell forever; O(tickets×chunks) lookups |
+| PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ~1–5 µs/treadmill/tick; 200 treadmills ≈ 1–2 % of a tick |
+| PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ~1,600 TE lookups/tick for a 100-shell base |
+| PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | Several KB per state flip to every tracking client |
+| PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
+| PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | 50 shells ≈ 400 TE lookups + 2,000 item deserializations per login |
+| PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ~40 world lookups/tick per decorative unit |
+| PERF-10 | Constructors fire a 6-neighbour state notification every 2 s forever, including at 100 % | `TileEntityShellConstructor.java:56-62` | 6–12 neighbour callbacks per powered unit per 2 s |
+
+### Client-side hot paths
+
+| ID | Finding | Location | Cost model |
+|---|---|---|---|
+| PERF-11 | One full player-entity render (plus lighting enable/disable and `hideGUI` toggle) per shell per frame in the radial | `TickHandlerClient.java:359-368, 642-720` | shells × full entity render + 2 light-state changes, per frame |
+| PERF-12 | Per-shell GL state churn and a separate textured draw call for HUD text/icon | `TickHandlerClient.java:477-537, 579-640` | shells × ~8 GL changes + 1 draw call, per frame |
+| PERF-13 | `ModelPixel.renderLimb` issues ~1,200 matrix push/pops and ~4,700 `Random` calls per entity per frame | `client/model/ModelPixel.java:212-293` | 3 simultaneous deaths > 20 k GL calls/frame |
+| PERF-14 | Skin restitching (4 `BufferedImage`s) and 4 texture uploads happen on the render thread inside `doRender` | `client/render/RenderShellDestruction.java:39-118` | several ms + 4 uploads, exactly when the death animation spawns |
+| PERF-15 | Construction-progress render allocates and randomly removes from list copies every call, in both render passes | `client/model/ModelShellConstructor.java:380, 395-397, 406, 437` | ~2,400 list allocations/s with 20 machines in view |
+| PERF-16 | Every `EntityShellDestruction` allocates its own `ModelPixel` (~1,280 `ModelRenderer`s) | `client/entity/EntityShellDestruction.java:25, 37` | 30–40 k objects / several MB per death |
+| PERF-17 | Skin caches are unbounded and GL textures are never deleted or cleared on disconnect | `RenderShellDestruction.java:25-26, 113-118` | slow VRAM + heap leak across worlds |
+| PERF-18 | Treadmill spawns particles on up to 100 % of client ticks | `TileEntityTreadmill.java:126-145, 309-347` | 20 treadmills ≈ 400 particles/s |
+| PERF-19 | WAILA body rebuilds a `DecimalFormat` and translated strings per frame while hovering | `client/HUDHandlerSync.java:35-95` (alloc at `:82`) | ~10 allocations/frame |
+
+### Verified-clean (do not re-investigate)
+
+- `TickHandlerClient.worldTick` has a proper `Phase.END` guard and a world-time guard before the per-shell loop — no per-frame world scan.
+- `updateZoom` early-returns on `zoomTimer > -10`, so its `Math.pow` block is not a per-frame cost.
+- `ModelTreadmill`, `ModelShellStorage` and both TESRs hold a single model instance — no per-frame model construction there.
+
+### Top five by expected impact
+
+1. **PERF-1** — one bad `contains()` makes every client cost scale with the square of the shell count.
+2. **PERF-2** — the only quadratic term that grows with base size; a 10-line fix.
+3. **PERF-4 + PERF-5** — always-on per-block work on the two most numerous blocks.
+4. **PERF-6 + PERF-8** — bandwidth and login latency that scale with inventory size.
+5. **PERF-11** — the largest single client cost while the menu is open.
+
+---
+
+## 4. Refactoring, duplication, and dead code
+
+### 4.1 Verified dead code (grep evidence in the audit log)
+
+| ID | Item | Location | Verification |
+|---|---|---|---|
+| REF-1 | `animationTime` constant, never read | `TileEntityDualVertical.java:54` | `grep -rn "animationTime" src` → 1 hit (declaration) |
+| REF-2 | `ModelShellStorage.renderPlayer(float,float)` — zero callers, not a `ModelBase` override | `client/model/ModelShellStorage.java:329` | only `renderPlayer` call is `ModelPixel` via `RenderShellDestruction:126` |
+| REF-3 | Four `if`/`else` blocks computing write-only locals (`var31`, `var10000`, …) | `client/model/ModelPixel.java:36-40, 64-68, 92-96, 116-120` | 8 declarations, 0 reads |
+| REF-4 | Empty `serverAboutToStart` handler and its only import | `common/Sync.java:230` | 1 hit |
+| REF-5 | Duplicate `setup` override, character-identical to the base | `TileEntityShellConstructor.java:110-115` | 3 `void setup` declarations; body identical |
+| REF-6 | Redundant `this.resync = true` after `super.readFromNBT` | `TileEntityShellConstructor.java:138`, `TileEntityShellStorage.java:185` | base already sets it at `TileEntityDualVertical.java:365` |
+
+The following were checked and are **not** dead, so nobody deletes them: `TeleporterShell.dimension` (asserted by tests), `CommonProxy.initTickHandlers()` (asserted by `CommonProxyTest:197`), all 9 textures (all registered), all 51 `en_US` keys (all have producers).
+
+### 4.2 High-value refactors
+
+| ID | Refactor | Why | Blast radius | Effort |
+|---|---|---|---|---|
+| REF-7 | **Collapse the shell models into a `ModelShellBase`** — 49 identical lines of `base`/`ceiling`/skirt renderers plus three byte-identical `setRotation` copies | ~120 duplicated lines; the door animation math is currently three copies that can drift | 3 files, zero tests | M |
+| REF-8 | **Extract the radial selection into a pure function** (`pick(shells, deltaX, deltaY, lockedStorage, allowCrossDim, currentDim)`) | The same 25 lines exist in `EventHandler:81-115` and `TickHandlerClient:321-352`, including BUG-2 twice | ✅ **Done (batch 1)** as `RadialMenuSelection` | M |
+| REF-9 | **Name the resync sequence** — replace the `60/40/30/25/0/-10` cascade with constants and per-step hooks (`onResyncTick60`, `onOccupied`), removing four `getClass() == …` casts | 230-line method; the hardest code in the mod to reason about, and the one with no tests | 4 test classes, no wire change | L |
+| REF-10 | **Move block game logic onto the tile entities** — `onBlockActivated` is 171 lines doing three unrelated jobs, `breakBlock` is 143 lines | `BlockDualVertical` has 34 `instanceof` checks and reaches into `latchedEnt` directly; one `getShellAt()` helper replaces 5 copies of the "look at `y±1` and cast" block | `BlockDualVerticalTest` (26 tests) retargets | L |
+| REF-11 | **Shared energy-handler base** for the three powered TEs (`receiveEnergy` differs only in the cap) | Three copies of `extractEnergy`/`getEnergyStored`/`getMaxEnergyStored`/`canConnectEnergy` | 2 test classes; keep `@Optional` annotations on the concrete classes | M |
+| REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | none | S/M |
+| REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | all 10 packet tests + `CommonProxyTest:180` | M |
+
+**Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. `acceptableRemoteVersions` does not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
+
+### 4.3 Mechanical cleanup (one batchable commit)
+
+- Delete REF-1..REF-6.
+- **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files).
+- **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls.
+- **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). The ugliest 35 lines in the codebase.
+- **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change.
+- **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`.
+- **REF-19** `TileEntityTreadmill.sendRFEnergyToNearbyDevices` is `private`; make it package-private for tests.
+
+### 4.4 Naming and structure
+
+| ID | Item | Note |
+|---|---|---|
+| REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | Rename to `client/integration/WailaShellProvider`; the rename must land together with the `Sync.java:224` string (ARCH-1) |
+| REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | Rename to `ItemSyncCore`; the item id string must stay |
+| REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | Either rename to `TileEntityShellBase` + a `Pairable` interface, or accept the asymmetry with a comment |
+| REF-23 | `ModelTreadmill.foorFront` | Typo for `footFront` |
+| REF-24 | `TileEntityShellStorage.prevPlayerName` | It is a change-detection cache, not a previous player |
+
+### 4.5 Anti-patterns worth one deliberate pass
+
+- **Client classes imported into `common` tile entities.** `TileEntityDualVertical:4` imports `AbstractClientPlayer` and calls skin APIs from `updateEntity`; `TileEntityTreadmill:6-9` imports `Minecraft` and two FX classes. Safe only by lazy constant-pool resolution — and the reason these TEs cannot be tested headless. Moving them behind a proxy hook is also the test seam in §7.5.
+- **`Sync.proxy.tickHandlerClient` reached 92 times across packages**, 17 of them from inside `TickHandlerClient` itself. That single static is why client state is untestable and why `PacketTestSupport` has to construct a real tick handler.
+- **`BlockDualVertical.renderPass` is a mutable static render channel** written by the TE and read by the TESR, and never reset between tests. Make it a TE field.
+- **`DamageSource.outOfWorld.damageType` string swapping** in three places (BUG-6). One `withDamageType(String, Runnable)` helper at minimum.
+- **Reflection where Forge has an API**: `ChunkLoadHandler:91-97` clears `Ticket.requestedChunks` to defeat chunk loading; `RenderShellDestruction` reflects `bufferedImage` to re-stitch skins (and then caches it forever). Both are 1.6-era habits.
+
+---
+
+## 5. Architecture, API, and compatibility
+
+### 5.1 Optional-mod integration — two integrations were dead ✅ **High — FIXED (batch 1)**
+
+```java
+// Sync.java:222-224
+FMLInterModComms.sendMessage("AppliedEnergistics", "movabletile",
+    "sync.common.tileentity.TileEntityDualVertical");          // actual: com.mrfuzzihead.sync.common.tileentity...
+FMLInterModComms.sendMessage("AppliedEnergistics", "movabletile",
+    "sync.common.tileentity.TileEntityTreadmill");
+FMLInterModComms.sendMessage("Waila", "register",
+    "sync.client.HUDHandlerSync.callbackRegister");             // actual: com.mrfuzzihead.sync.client.HUDHandlerSync
+```
+
+All three payloads use the **pre-port package** (`sync.*`), which no longer exists (`find src -type d -name sync` → only `com/mrfuzzihead/sync`). Consequences:
+
+- **WAILA tooltips never appear.** Waila resolves the class by name; `sync.client.HUDHandlerSync` cannot be loaded. Every WAILA key and every line of `HUDHandlerSync` is unreachable at runtime, and the 112 lines of formatting logic are excluded from coverage.
+- **AE2 cannot move the tile entities.** `movabletile` takes a class name; for AE2 this simply does not match, so the blocks are treated as immovable instead of graying out cleanly.
+
+**Fix:** qualify the names from `Class.getName()` instead of string literals (`HUDHandlerSync.class.getName() + ".callbackRegister"`, `TileEntityDualVertical.class.getName()`), so a future repackage cannot break them again. Add a game test that asserts the IMC strings resolve (TEST-16).
+
+### 5.2 The documented modder API does not work ✅ **High — FIXED (batch 1)**
+
+`@Mod(modid = "sync")`, but `README.md:71-83` instructs third parties to `FMLInterModComms.sendMessage("Sync", "treadmill", "…")`. FML stores runtime messages in a map keyed by the target **modid** and pops them with `container.getModId()` — an exact, case-sensitive match. `"Sync"` is enqueued and never delivered; FML logs nothing useful.
+
+So the entire modder-facing extension point, as documented, is a no-op. Every mod author who follows the README will report "it doesn't work" and be right.
+
+**Fix:** publish `"sync"` as canonical in the README (with a corrected example), accept the legacy casing if FML ever changes, and log at `IMCEvent` time when zero treadmill messages arrived so the failure is visible.
+
+### 5.3 API design
+
+| ID | Finding | Severity | Effort |
+|---|---|---|---|
+| ARCH-3 | `SyncStartEvent` is not `@Cancelable`, is posted **after** the state is mutated, exposes live mutable NBT references, carries no dimension or tile entity, and has no javadoc | High | M |
+| ARCH-4 | The only programmatic API is the string IMC; no typed `registerTreadmillEntity`, no shell query, no "is player mid-sync" | Medium | S |
+| ARCH-5 | IMC payload validation: accepts negative power, non-`EntityLiving` classes, and exact-class matching only (a subclass of a registered animal is rejected) | Medium | S |
+
+For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`occupied`/`syncing`/`syncInProgress`, add `getShell()` and `getTargetDimension()`, and hand listeners `(NBTTagCompound) tag.copy()` so they cannot corrupt the shell's stored inventory.
+
+### 5.4 Lifecycle and load order
+
+| ID | Finding | Severity |
+|---|---|---|
+| ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | High |
+| ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | Medium |
+| ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | Medium |
+| ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
+| ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | Low |
+
+**ARCH-6 is the largest single architectural gap** and the reason "extra life" cannot be trusted: the feature depends on a global map that is rebuilt by ticking tile entities and cleared on server stop. A per-dimension `WorldSavedData` (player, position, dimension, type, home flag, NBT `version` from day one) would make the registry authoritative, make death-time lookup independent of chunk loading, and make admin tooling possible. Effort L, and it is the prerequisite for FEAT-1.
+
+### 5.5 World and save compatibility
+
+- **Golden rule for the refactor branch:** do not change any of these without a migration —
+  `Sync_TEShellConstructor|Sync_TEShellStorage|Sync_TETreadmill` (`CommonProxy:59-61`), block name `Sync_ShellConstructor`, metadata `0/1/2`, NBT keys in the four TEs, packet field order and discriminator order.
+- The NBT schema is otherwise additive-friendly: no lists of unknown types, no renamed keys, no version tag. Adding one now (an `int` `DataVersion`) is cheap insurance and belongs with ARCH-6.
+- `acceptableRemoteVersions` (BUG-15) is the only join-time gate, and it is unrelated to the wire format, which is unforgiving.
+
+### 5.6 Build, CI, and packaging
+
+| ID | Finding | Severity |
+|---|---|---|
+| ARCH-11 | The `game-test.yml` header claims `-DgameTest=true` and "the JaCoCo agent attached"; neither is true — `addon.gradle.kts` reads `project.hasProperty("gameTest")`/task names and deliberately does **not** instrument the game run | Medium (misleading docs) |
+| ARCH-12 | `gameTestServer` is an empty `DefaultTask` whose only content is a conditional `dependsOn(runServer)`; `check` compiles the game-test source set but never runs it | Medium |
+| ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | Medium |
+| ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | Medium |
+| ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | Low |
+| ARCH-16 | `ModVersionChecker` hardcodes `"4.0.1"` while the jar version comes from `Tags.VERSION` | Low |
+
+---
+
+## 6. Features worth building
+
+Each item names the problem it solves. Ordered by (value ÷ effort).
+
+| ID | Feature | Problem it solves | Effort |
+|---|---|---|---|
+| FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | "Where are my shells?" survives chunk unload, ticket loss and server restart; unblocks offline admin commands (ARCH-6) | L |
+| FEAT-2 | **Admin tooling**: `/sync list <player>`, `/sync reset <player>`, `/sync free` | Today `/sync clear` cannot fix a shell stuck mid-sync, cannot act on an offline player, and leaves the TE's `syncing`/`occupied` flags set (the only escape from SEC-3's limbo bug) | M |
+| FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | The three questions every pack dev asks: "can I ban shells from the Nether?", "can I turn pigs off?", "can my inventory come with me?" | M |
+| FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | The current extension point is a string IMC that is documented wrong (5.2), unvalidated (ARCH-5), and cannot express subclasses | S |
+| FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | S |
+| FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`) | S |
+| FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
+| FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | The tooltip shows owner/progress but not the state that matters when a player is stuck | S |
+| FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | Cross-dimension syncs into unloaded chunks are the documented cause of the "relog after syncing" warning | M |
+
+Not recommended: achievements, a GUI config screen (iChunUtil already provides one), or extra block variants. They add surface without retiring risk.
+
+---
+
+## 7. Growing automated test coverage across all three harnesses
+
+### 7.1 Baseline coverage map (measured before implementation; see the implementation log for current numbers)
+
+| Package | Exec. lines | Line | Branch | What is actually pinned today |
+|---|---|---|---|---|
+| `common/tileentity` | 722 | 53.2 % | 41.4 % | Treadmill power/latch (strong), constructor progress; **`TileEntityShellStorage.updateEntity` and the whole `resyncPlayer` loop are at zero** |
+| `common/packet` | 302 | 73.8 % | 44.6 % | All 10 codecs round-trip; `PacketSyncRequest.execute` exhaustive. Denominator includes ~60 `@SideOnly(CLIENT)` lines that cannot run headless |
+| `common/core` | 377 | 75.3 % | 50.2 % | Death/respawn selection, damage/pickup cancellation, login/logout, chunk-ticket lifecycle, `CommandSync` 100 % |
+| `common/block` | 356 | 43.8 % | 32.8 % | Geometry, collision, `isSideSolid`, 3 `breakBlock` paths, comparator, treadmill activation. **`removedByPlayer`, shell creation, enter-storage and shell-death `breakBlock` are untested** |
+| `common/item` | 88 | 93.2 % | 63.1 % | Placement, retry-one-down, floor checks, facing, icons |
+| `common/shell` | 80 | 98.8 % | 97.9 % | Registry, chunk-loader wiring, packet emission, ordering |
+| `common` (`Sync`) | 100 | **2.0 %** | 0 % | Lifecycle, IMC parsing, `mapHardmodeRecipe`, shutdown cleanup: **nothing** |
+| `api`, `creativetab` | 10 | 100 % | — | Done |
+
+**Excluded entirely: `client/**` = 3,004 LOC (41.7 % of production).** That exclusion hides three different things:
+
+- **Legitimately untestable** — `client/model/**` (1,504 LOC), `client/render/**` (553), `EntityShellDestruction` (74). 2,131 LOC, correctly excluded.
+- **Real logic in a client coat** — `client/core/TickHandlerClient` (723 LOC): radial filtering, the zoom timer state machine (`zoomTimer` 60/0/−10 plus a 100-tick timeout), `lockTime`, stale-lock detection, `refusePlayerRender` decay. Excluded not because it is trivial but because it calls `Minecraft.getMinecraft()` 40+ times.
+- **Trivially testable, wrongly excluded** — `client/HUDHandlerSync` (112 LOC): pure `StatCollector` + `DecimalFormat` assembly. Its 0 % is a measurement artifact.
+
+### 7.2 Bucketing the 815 uncovered lines
+
+| Bucket | Lines | Share | Examples |
+|---|---|---|---|
+| **Risky and reachable headless** | ~560 | **69 %** | `resyncPlayer` state machine, storage occupancy, `removedByPlayer`, shell-death `breakBlock`, shell creation, enter-storage, `Sync.processIMC`, hostile sync requests |
+| Risky but genuinely game-bound | ~185 | 23 % | packet `handleClient()` bodies, `onKeyEvent`, `onRenderPlayer`, `TickHandlerClient`, particles |
+| Not worth testing | ~70 | 9 % | config-property declaration plumbing, remaining accessors |
+
+Conclusion: **92 % of the gap is worth closing and 69 % of it needs no game.** The right framing for the team is not "we need more tests" but "we need two specific state machines covered".
+
+### 7.3 Unit tests — highest ROI first
+
+#### A. The resync state machine (biggest win in the repo)
+
+`TileEntityDualVertical.updateEntity:71-300` is ~120 uncovered lines that turn a dead player into a live one. It is testable headless; the only blocker is the FML player-lookup chain, and `ChunkLoadHandlerTest` already demonstrates the recipe (seed `Loader.instance`, `mockStatic(FMLCommonHandler.class)`, chain to a mock `ServerConfigurationManager`).
+
+New `TileEntityDualVerticalResyncTest` (~7 tests):
+
+| Test | Setup | Assertion |
+|---|---|---|
+| `resyncCountsDownAndRemovesTheShellAtZero` | `resyncPlayer = 1`, bottom half, server side | `resyncPlayer == 0`; `ShellHandler.removeShell` invoked; storage subclass ends `occupied` |
+| `resyncAtMinusTenMarksTheStorageOccupied` | `resyncPlayer = -10` | `occupied == true` |
+| `resyncAtSixtyTeleportsWithinTheSameDimension` | player dim 0, world dim 0 | `setLocationAndAngles(x+0.5, y, z+0.5, (face-2)*90, 0)`, `fallDistance == 0`, **no** transfer, `PacketZoomCamera(zoom=true)` |
+| `resyncAtSixtyTransfersAcrossDimensions` | player dim 0, world dim −1 | capture the `TeleporterShell` argument and assert its target coordinates |
+| `resyncRevivesADeadPlayerBeforeTeleporting` | `player.isEntityAlive() == false` | `setHealth(20)`, `isDead == false`, `extinguish()` |
+| `resyncAtThirtyRestoresKeepInventory` | `playerNBT` pre-seeded with `"Inventory"` (this skips the unmockable `new EntityPlayerMP` path) | `readFromNBT`, `PacketNBT` sent, game rule restored, gamemode initialized |
+| `resyncAtTwentyFiveClearsSyncInProgress` | name registered | entry removed |
+
+Two bug-pinning tests that **fail today** and are worth more than the rest:
+
+- `failedSyncDoesNotLeaveKeepInventoryDisabled` — stub `clonePlayer` to throw, assert the rule was still restored (BUG-5).
+- `constructionDamageRestoresTheDamageTypeOnThrow` — stub `attackEntityFrom` to throw, assert `DamageSource.outOfWorld.damageType` is back to `"outOfWorld"` (BUG-6).
+
+Not feasible headless: the `new EntityPlayerMP(...)` / `clonePlayer` path (tick 30 without a pre-seeded `"Inventory"`). Do not build a mock tower for it — §7.4 covers it in-game.
+
+#### B. Shell storage occupancy
+
+`TileEntityShellStorage.updateEntity` is 0 % of its 78 lines and decides whether a player *has* an extra life. Extend the existing suite with six tests: clear occupancy when the player is gone; keep it inside the radius and clear it outside; register on power, deregister on redstone cut; mirror the bottom half onto the top; complete `vacating` on occupation timeout.
+
+#### C. `BlockDualVertical` — the matrix is already covered; five real gaps
+
+Do **not** propose a metadata × half × direction × sneaking matrix: `BlockDualVerticalTest` (515 lines, 26 tests) already covers the mapping, bounds, collision boxes for all door states, `onNeighborBlockChange` (opaque/non-opaque/top/treadmill), three `breakBlock` paths, `getPickBlock`, comparator scaling and `isSideSolid` for all faces.
+
+What is genuinely missing, in value order:
+
+1. `onEntityCollidedWithBlock` **enter-storage happy path** — the primary entry into the radial menu, currently untested (needs `mockStatic(PacketHandler)`).
+2. `removedByPlayer` — pair removal, item drop with the right metadata, ownership warning, creative suppression (0 % today).
+3. `onBlockActivated` constructor naming/damage and creative refill (the branch that actually creates a shell).
+4. `onBlockActivated` storage with name tag / bed.
+5. `breakBlock` shell-death path (`FakePlayer` inventory dump + `PacketShellDeath`) and the sync-fail window (`resyncPlayer` 25–120). If `new FakePlayer((WorldServer) world, …)` fights the mock, move it to §7.4.
+
+Expected yield: block package 43.8 % → ~65 % line, 32.8 % → ~50 % branch, and these are exactly the paths where a dupe or a lost inventory would show up.
+
+#### D. `Sync` lifecycle (2 % → most of it)
+
+- IMC parsing: valid message registers; three malformed forms (`"a:b:c"`, `"Class:notanint"`, `"no.such.Class:4"`) leave the map untouched and warn with the sender; `EntityPlayer` is refused.
+- `serverStopped` clears all three registries (and pin the intentional asymmetry: Forge releases tickets at world unload).
+- `serverStarted` maps `hardcoreMode` 0/1/2 × hardcore world into the session value (static-mock `DimensionManager.getWorld(0)`).
+
+#### E. Packets — what actually remains
+
+Round-trip tests already exist for 8 of 10 codecs; do not re-add them.
+
+1. **Byte-length property test across all ten** — `writeTo`, `readFrom`, `assertEquals(0, buffer.readableBytes())`. This **fails for `PacketShellState` with a constructor today** (BUG-9): turn the pinned comment into a decision and fix the asymmetry.
+2. **Deterministic fuzz loop** (fixed seed, 1,000 tuples per packet, including `Integer.MIN/MAX`, `NaN`, `±Infinity`, empty and 200-char strings) asserting field-by-field round-trip. Two hours, no new dependency, and it is what catches the classic "added a field with a mismatched write/read order" bug.
+3. **Hostile-but-well-formed values into `PacketSyncRequest.execute`** — wrong world, self-sync, `Integer.MAX_VALUE` coordinates.
+4. **One documenting test for a truncated buffer** (asserts netty's exception), not a suite: there is no Sync code on the framework decode path.
+5. `PacketUpdatePlayerOnZoomFinish.execute` — the "you arrived in the new body" commit point, currently 7 uncovered lines.
+
+#### F. Small but real (each ~10 minutes)
+
+- `powerOutput()` returns 0 for a latched class that is not in the map (fails today, BUG-7).
+- `rfBuffer` does not advance when `powReceived == 0` (pins that the `NaN` comparison is intentional).
+- `generateShowableEquipTags` / `addShowableEquipToPlayer` round trip — the only code that renders "what is in that shell".
+- `EventHandler.onClientConnect` resets all seven tick-handler fields (no Minecraft dependency at all).
+- `onMouseEvent` clamping/cancellation and `onRenderGameOverlayPre` (cheap, real logic).
+- Do **not** unit-test `onKeyEvent` or `onRenderPlayer` — they need a live `Minecraft`, a world and GL. The radial math they duplicate is covered via REF-8's extracted function.
+
+### 7.4 In-game (gameTest) expansion
+
+#### What the harness does today, and why it cannot answer the important questions
+
+`ServerGameTests` (508 lines) runs `runAll()` once at `FMLServerStartedEvent`, on the server thread, **with no tick in between** — the class javadoc says so explicitly. Every check is therefore synchronous: registries, TE mappings, recipes, config session, `mapHardmodeRecipe` idempotence, one in-memory NBT round trip, registry add/remove, `/sync` registration, IMC defaults, channel count.
+
+That is a good smoke test and a poor integration test. It never observes **time**, and **there is no player in the world during the run**, so:
+
+- no `resyncPlayer` countdown,
+- no construction progress or treadmill power,
+- no death → resync or hardcore rescue,
+- no dimension transfer,
+- no chunk ticket across a real chunk lifecycle,
+- no save → restart → load,
+- and `ShellHandler.playerShells` has never contained a shell belonging to a real `EntityPlayerMP` in a real server.
+
+#### The infrastructure change that unlocks everything
+
+Replace the single `FMLServerStartedEvent` shot with a **tick-driven step queue**: a `ServerTickEvent` handler that advances one step per *server tick count delta* (never wall-clock sleeps), each step declaring a readiness precondition (`while (!world.getChunkProvider().chunkExists(x,z))`), with a hard tick budget (~1,200 ticks per scenario) and a diagnostic failure line. Add a `ScriptedPlayer` helper that creates a genuine `EntityPlayerMP` through `ServerConfigurationManager` (or a `FakePlayer` with an explicit capability profile) so the shell registry and `LivingDeathEvent` see the real path.
+
+#### Scenarios worth adding (all deterministic, all server-only)
+
+| Scenario | How to drive | Deterministic assertion |
+|---|---|---|
+| **Save → stop → restart → load** | Phase A places a storage, sets owner/name/home, registers the shell, writes a marker file, then shuts down. Phase B (second boot) loads the chunk and asserts. | Reloaded TE has the same owner/name/home, the NBT marker survives, and `playerShells` is populated from the reloaded TE |
+| **Treadmill with a real `EntityPig`** | Spawn a pig, place both halves and a constructor beside them; assert over N ticks | `powerOutput()` increases monotonically, `timeRunning` clamps at 12000, constructor progress advances by exactly Σ `powerAmount()` |
+| **Manual sync, two players** | Two `EntityPlayerMP`s; drive `new PacketSyncRequest(...).execute(Side.SERVER, alice)` directly (that is the real handler) | Alice moved, `syncInProgress` populated, Bob untouched, `SyncStartEvent` observed |
+| **Death → resync** | `alice.attackEntityFrom(DamageSource.magic, Float.MAX_VALUE)`, then tick | health restored, `isDeathSyncing` cleared, position at the shell, inventory from the snapshot, `syncInProgress` empty, **`keepInventory` gamerule unchanged afterwards** |
+| **Hardcore death** | Hardcore world info + restart so `serverStarted` resolves `hardMode` | player is not abandoned; shell rescue completes; world still hardcore |
+| **Chunk unload/reload mid-construction** | Constructor at a far chunk, 50 % progress, `allowChunkLoading = true`, force unload then load | ticket still forces the chunk, progress survived, registration still present |
+| **Block break during construction / while syncing** | Harvest with the correct tool; repeat with a `syncing` storage | one item drop with the right metadata, registry entry gone, `getClosestRespawnShell` returns null, `FakePlayer` dump path exercised |
+| **Cross-dimension round trip** | Sync to a nether shell and back | position within 1 block, feet block replaceable, and inventory/slot content **bit-for-bit equal** (`ItemStack.areItemStacksEqual` across the inventory) — the assertion a dupe breaks |
+
+#### Runtime budget and failure output
+
+Each scenario is ≤ 1,200 ticks (60 s of simulated time); the whole suite is ~8–10 minutes plus ~2 × boot for the restart scenario. The CI job allows 40 minutes.
+
+- Log through log4j (`LogManager.getLogger("SyncGameTest")`), **not `System.out`** — `System.out` is not reliably routed into `logs/latest.log`, which is what the workflow greps.
+- Failure format: `[SYNC-GAMETEST] FAIL <scenario>/<step> expected=… actual=… at=x,y,z dim=id tick=n` + stack trace.
+- Summary: `[SYNC-GAMETEST] <pass>/<total> checks passed (scenarios: n, ticks: n)`.
+- Exit via `FMLCommonHandler.exitJava(failures == 0 ? 0 : 1, false)` (already the pattern) — `System.exit` on the server thread skips server stop and can lose the log tail.
+
+### 7.5 Harness upgrades (this is where confidence is won or lost)
+
+**`gameTestServer` is a stub.** Verified:
+
+```kotlin
+tasks.register("gameTestServer") {
+    if (isGameTestRun && tasks.names.contains("runServer")) dependsOn(tasks.named("runServer"))
+}
+```
+
+- It is a `DefaultTask` — no `JavaExec`, no typed output. Everything real comes from `isGameTestRun`, computed at **configuration time** from `project.hasProperty("gameTest")` or `gradle.startParameter.taskNames`.
+- Therefore `./gradlew check runServer` silently runs *without* the game tests, and `check` only compiles the `gameTest` source set (`gameTestSourceSet.classesTaskName`) — it never runs it.
+- No timeout, no hung-JVM kill, no crash-report artifact. A hang burns the full 40 CI minutes and fails as a timeout with no diagnosis.
+
+Recommended changes (≈4 h):
+
+1. Typed `gameTestServer` (`dependsOn(runServer)`) with `timeout.set(Duration.ofMinutes(25))` and `outputs.upToDateWhen { false }`.
+2. A `gameTestVerify` task that reads `run/server/logs/latest.log`, requires `SYNC_GAMETEST_OK`, forbids `SYNC_GAMETEST_FAILED`, prints the `N/M checks passed` line, and throws a `GradleException` with the last 40 log lines. Then the YAML becomes `./gradlew gameTestServer` with no `grep`, and developers get the same verdict locally.
+3. Move the mode flag into one place (`-PgameTest` read from `providers.gradleProperty`), fix the stale workflow comment (ARCH-11), and archive `logs/` + `crash-reports/` via `finalizedBy`.
+
+**JaCoCo floors: ratchet, and split the rule.**
+
+- Move the numbers to `gradle.properties` (`sync.coverage.min.line`, `.branch`) so raising the floor is a one-line diff in the same PR that lands the tests. That is the only ratchet that survives a busy week; a checked-in JSON baseline comparator is 200 lines of Gradle to avoid editing two numbers.
+- Add **per-package** rules for the risky packages (e.g. `common.tileentity` line ≥ 0.75, `common.block` branch ≥ 0.45) with the global rule as a backstop — otherwise the treadmill suite's strength hides the storage suite's weakness in the same package.
+- Narrow the `client/**` exclusion to `client/model/**`, `client/render/**`, `client/entity/**`, and **include `HUDHandlerSync` now** (2 h of tests for 112 lines). Either document `TickHandlerClient` as a known 0 % with a plan, or add the `mc()` seam below and test `worldTick`.
+
+**Keep the Java 8 test toolchain.** Mockito 4.11 + `mockito-inline` already mocks finals and statics — everything this codebase needs. Moving to Java 11/17 buys JUnit 5, AssertJ and Mockito 5, none of which unlock coverage here, and costs 4–6 h plus a second way to run the suite. PIT is the exception: modern PIT needs Java 11, so use **PIT 1.7.4** (the last Java 8 line).
+
+**Mutation testing, once, by hand.** Point PIT at `mainSourceSet.output`, `targetClasses = ["com.mrfuzzihead.sync.common.*"]`, exclude client. Run it on four classes only — `TileEntityDualVertical`, `TileEntityShellStorage`, `BlockDualVertical`, `EventHandler` — and convert survivors into next week's tests. Expect it to expose exactly the `60/40/30/25/0/−10` boundary conditions and the `canSavePlayer < 0 → 60` one-shot. Do not put it in CI at this size.
+
+**Property/fuzz testing:** only for the packet codecs, and only the hand-rolled fixed-seed loop in §7.3E. jqwik would drag in JUnit 5 for the same coverage.
+
+**Static state and test order dependence.** Tests currently save/restore statics by hand, and two suites set `Sync.config = null` on teardown instead of restoring. The concrete inventory:
+
+| Static | Currently reset by |
+|---|---|
+| `Sync.config`, `logger`, `channels`, `proxy` | ad-hoc per suite; two suites null them |
+| `Sync.blockDualVertical`, `itemBlockPlacer`, `itemPlaceholder`, `creativeTabSync` | three suites |
+| `Sync.hasMorphMod`, `hasCoFHCore` | one test (treadmill), not at all in the block suite |
+| `Sync.treadmillEntityHashMap` | every TE/block suite |
+| `Sync.instance` | never |
+| `ShellHandler.playerShells`, `syncInProgress` | most suites |
+| `ChunkLoadHandler.shellTickets` | one suite |
+| `TileEntity.nameToClassMap` | per-suite `try`/`catch`, global and permanent |
+| `MinecraftForge.EVENT_BUS` | `PacketSyncRequestTest` swaps and restores via reflection; nothing else knows |
+| `DamageSource.outOfWorld.damageType` | **never** — a throwing test leaves it as `"shellConstruct"` |
+| `BlockDualVertical.renderPass` | never |
+| `Loader.instance` | permanently seeded by `ChunkLoadHandlerTest` |
+
+**Fix:** one `SyncStateRule extends ExternalResource` that snapshots and restores all of it, plus `withServer(...)` / `eventBus(...)` helpers wrapping the `mockStatic` blocks. Migrate suites opportunistically; new suites use it from day one. This is the prerequisite for `@RunWith(Parameterized)` cross-product tests and for parallel classes later.
+
+### 7.6 What can be tested headless and currently is not
+
+- **Language files** (18 files). Assert: `en_US` contains every key referenced from Java; every non-English file has the same `%s` count as `en_US`. Today `da_DK`/`fr_FR`/`hr_HR`/`pl_PL`/`pt_BR` have 7 keys and `reduceHealthOnDeathSync` is missing from **all 17** non-English files. ~60 lines, 1 hour, and it catches the class of bug that only appears when a German player runs `/sync clear`.
+- **`mcmod.info` vs the `@Mod` annotation**: parse with Gson (already available), assert modid, version and dependency information agree. Catches "the mod declares 4.0.1 but the jar says 4.0.1-SNAPSHOT and clients refuse to join".
+- **Golden NBT corpus**: one compressed NBT dump per TE under `src/test/resources/golden/`, produced once from the current release. This is the only real forward-compatibility test (an old tag must still load after a schema change) without checking in a world. Phase 4.
+- **Absent/unknown keys**: `readFromNBT(new NBTTagCompound())` must not throw and must yield documented defaults; an extra key must be ignored. Two tests per TE, four lines each — this is the cheap half of "property tests".
+
+### 7.7 What I would not test, and why
+
+- `client/model/**` and `client/render/**` (2,131 LOC) — vertex geometry and GL state; a screenshot diff is a different project.
+- `Sync.preLoad` config-property declaration plumbing (~45 lines) — iChunUtil code; the *values* are covered.
+- `EventHandler.onKeyEvent` / `onRenderPlayer` (~90 lines) — need a live client; their duplicated math is covered via REF-8.
+- `isLocalPlayer` / `getDistance` / hidden-when-occupied bounds — immediate visual feedback in-game.
+- `spawnParticles` — particle counts, zero risk.
+- Translations themselves — key parity and format safety, yes; prose quality, no.
+- Already-strong surfaces (`shell`, `item`, `api`, `CommandSync`, `ChunkLoadHandler`, `TeleporterShell`) — adding tests there is churn.
+
+---
+
+## 8. Sequenced roadmap
+
+Baseline **59.9–60.0 % line / 44.0 % branch**. Targets are conservative.
+
+### Phase 0 — this branch, before any refactor (½ day)
+
+1. Write tests that pin the current behavior of everything a refactor would touch: `resyncPlayer` boundaries, `getFacingYaw`, packet byte order, metadata mapping. (A refactor without these is how the `sync.*` package strings in ARCH-1 happened.)
+2. Add `SyncStateRule` and use it in the new tests.
+3. Commit the two bug-pinning tests that fail today (BUG-5, BUG-6) and fix the four-line bugs so the branch starts green.
+
+### Phase 1 — the two state machines and the trust boundary (~18 h)
+
+Files: `TileEntityDualVerticalResyncTest` (new, 9 tests), `TileEntityShellStorageTest` (+6), `BlockDualVerticalTest` (+8), `PacketCodecPropertyTest` (new, +fix BUG-9), `SyncTest` (new, 8), `SyncStateRule` (new).
+Retires: death → respawn, cross-dimension transfer, `keepInventory`/`DamageSource` leaks, shell registration and occupancy, the only real client→server trust boundary, IMC parsing.
+**Target 68 % line / 52 % branch**; raise the floor to `0.65 / 0.48` in the same PR.
+
+### Phase 2 — block death paths, packets, small logic (~16 h)
+
+Files: `BlockDualVerticalTest` (+5), `PacketUpdatePlayerOnZoomFinishTest` (+1), `PacketFuzzTest` (new), `PacketSyncRequestTest` (+3 hostile), `EventHandlerTest` (+4 client handlers), `TileEntityTreadmillTest` (+3), `TileEntityDualVerticalTest` (+2 preview helpers), `LangFileTest`/`MetadataTest` (new).
+**Target 74 % line / 58 % branch**; raise the floor to `0.72 / 0.55`.
+
+### Phase 3 — in-game integration and the harness (~26 h)
+
+Typed `gameTestServer` + `gameTestVerify` + timeout + artifacts; per-package JaCoCo rules; `HUDHandlerSync` back in scope; `ScriptedServer` step queue; five scenarios (treadmill+pig, death→resync, hardcore, break-during-construction, save→restart→load); `TickHandlerClient` `mc()` seam + zoom/lock tests.
+**Target 78 % line / 63 % branch**; raise the floor to `0.76 / 0.60`.
+
+### Phase 4 — depth (~14 h)
+
+PIT 1.7.4 on four classes, survivors → tests; golden NBT corpus and forward/backward-compat tests; cross-dimension inventory bit-equality scenario; only then consider a `testModern` source set (verdict: no).
+
+### Suggested order for the code fixes, independent of the test phases
+
+1. **SEC-1, SEC-2** (S each) — stop the two exploitable packets.
+2. **ARCH-1, ARCH-2** (S) — restore the Waila/AE2 integrations and the documented modder API; these are one-line string fixes with large payoffs.
+3. **BUG-1, BUG-9, PERF-1, BUG-2** (S each) — data loss and client corruption.
+4. **BUG-3** (M) + **SEC-3/SEC-4** (S each) — one dispatcher that enforces side, thread and validation.
+5. **PERF-2, PERF-3** (S each) — algorithmic.
+6. **REF-1..REF-6, REF-14..REF-19** (one batch commit) — zero-risk cleanup.
+7. **BUG-4, BUG-5, BUG-6** (S) with tests first.
+8. **ARCH-6** (L) — the persistent registry, which unlocks FEAT-1/FEAT-2.
+
+---
+
+## Appendix A — methodology and verification log
+
+| Area | Runs | Verification |
+|---|---|---|
+| Correctness | 1 interrupted agent + hand review of `Sync`, `TileEntityDualVertical`, `TileEntityShellConstructor`, `TileEntityTreadmill`, `ShellHandler`, `EventHandler`, `BlockDualVertical`, `CommonProxy`, all 10 packets | Every §1 item was read in place; no unimplemented claim survived |
+| Performance | 1 agent (36 tool calls) | Spot-checked the top-5 claims (`PacketShellState` duplication, `containsValue`, treadmill AABB, `powerAmount`, double `remove`) |
+| Refactor/dead code | 1 agent (48 tool calls) | Dead-code claims include the grep and hit count; REF-1..REF-6 independently re-run |
+| Architecture/compat | 1 agent (34 tool calls) | IMC strings, `@Mod`/`@Instance` casing, packet registration, iChunUtil bytecode, gameTest task definition all re-verified |
+| Test strategy | 1 agent (48 tool calls) | Coverage numbers re-computed from `build/reports/jacoco/test/jacocoTestReport.xml`; existing-test claims sampled |
+
+**Baseline reproduction**
+
+```bash
+./gradlew test jacocoTestReport        # BUILD SUCCESSFUL, 60.0 % line / 44.0 % branch
+./gradlew jacocoTestCoverageVerification
+./gradlew check                        # tests + coverage floor + gameTest compile
+./gradlew gameTestServer               # requires run/server/eula.txt
+```
+
+**Known limitation of this audit:** no profiler run and no live server run were performed. §3 magnitudes are cost models, not measurements; §2's exploitability is established from the code path and the iChunUtil bytecode, but the exact in-game effect of each packet was not executed. Both are cheap to confirm in Phase 3 (the step-queue harness) and should be before anyone claims "fixed".
+
+## Appendix B — file inventory with audit notes
+
+| File | LOC | Notes |
+|---|---|---|
+| `common/Sync.java` | 320 | 2 % coverage; ARCH-2/ARCH-1 strings; BUG-15; config declaration plumbing |
+| `common/tileentity/TileEntityDualVertical.java` | 497 | Highest-risk file: BUG-1, BUG-5, PERF-5, PERF-6, REF-9; no resync tests |
+| `common/block/BlockDualVertical.java` | 675 | REF-10, REF-16, BUG-6, BUG-13/14, PERF-free but God-class |
+| `common/tileentity/TileEntityTreadmill.java` | 461 | BUG-7, BUG-12, PERF-4, PERF-18 |
+| `common/core/EventHandler.java` | 487 | radial duplication (REF-8), BUG-4, ARCH-9 |
+| `client/core/TickHandlerClient.java` | 723 | BUG-2, PERF-7/11/12; excluded from coverage |
+| `common/tileentity/TileEntityShellStorage.java` | 236 | 0 % on `updateEntity` (TEST §7.3B), PERF-9 |
+| `common/tileentity/TileEntityShellConstructor.java` | 211 | REF-5/6, PERF-10 |
+| `common/core/ChunkLoadHandler.java` | 139 | BUG-8, PERF-3, reflection |
+| `common/shell/ShellHandler.java` | 96 | PERF-2, PERF-8; otherwise strong |
+| `common/packet/PacketShellState.java` | 113 | PERF-1, BUG-9 |
+| `common/packet/PacketUpdatePlayerOnZoomFinish.java` | 56 | SEC-1 |
+| `common/packet/PacketSession.java` | 31 | SEC-2 |
+| `common/packet/PacketSyncRequest.java` | 151 | SEC-3; best-tested handler |
+| `client/model/ModelShellConstructor.java` | 604 | REF-7, PERF-15 |
+| `client/model/ModelPixel.java` | 302 | REF-12, PERF-13, REF-3 |
+| `client/render/RenderShellDestruction.java` | 138 | PERF-14/17 |
+| `common/core/CommonProxy.java` | 70 | ARCH-7 (discriminator order), registry names |

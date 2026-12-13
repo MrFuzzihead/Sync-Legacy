@@ -71,14 +71,15 @@ to abandon a hardcore world, but instead resync to another shell.
 For modders:
 
 If you wish for your entity to be able to used on the treadmill,
-you need to send an IMC to "Sync" with the key as "treadmill" and the
-message in the format classPath:power. classPath has to include
-the packages as well eg net.minecraft.entity.passive.EntityWolf.
-Power has to be an integer.
+you need to send an IMC to "sync" with the key as "treadmill" and the
+message in the format classPath:power. The message target is the modid
+`sync` (lowercase); IMC targets are matched case sensitively, so "Sync"
+is not delivered. classPath has to include the packages as well eg
+net.minecraft.entity.passive.EntityWolf. Power has to be an integer.
 
 Example:
 
-FMLInterModComms.sendMessage("Sync", "treadmill", "net.minecraft.entity.passive.EntityWolf:4");
+FMLInterModComms.sendMessage("sync", "treadmill", "net.minecraft.entity.passive.EntityWolf:4");
 
 Will register EntityWolf with the power of 4
 

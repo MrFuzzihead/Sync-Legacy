@@ -2,7 +2,9 @@ package com.mrfuzzihead.sync.packet;
 
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -90,5 +92,46 @@ public class PacketSessionTest extends PacketTestSupport {
 
             sync.verify(Sync::mapHardmodeRecipe);
         }
+    }
+
+    @Test
+    public void serverSideDecodeDoesNotMutateTheSession() {
+        ByteBuf buffer = Unpooled.buffer();
+        buffer.writeInt(0);
+        buffer.writeInt(1);
+        buffer.writeInt(0);
+        buffer.writeInt(1);
+
+        new PacketSession().readFrom(buffer, Side.SERVER);
+
+        assertEquals(0, buffer.readableBytes());
+        verify(config, never()).updateSession(anyString(), anyInt());
+    }
+
+    @Test
+    public void serverSideExecuteDoesNotRemapTheRecipe() {
+        try (MockedStatic<Sync> sync = Mockito.mockStatic(Sync.class)) {
+            new PacketSession().execute(Side.SERVER, null);
+
+            sync.verify(Sync::mapHardmodeRecipe, never());
+        }
+    }
+
+    @Test
+    public void serverSideDecodeStillConsumesTheWholePayload() {
+        ByteBuf buffer = Unpooled.buffer();
+        buffer.writeInt(11);
+        buffer.writeInt(22);
+        buffer.writeInt(33);
+        buffer.writeInt(44);
+        buffer.writeInt(9999);
+
+        new PacketSession().readFrom(buffer, Side.SERVER);
+
+        // Exactly the four session ints must be drained, leaving the trailing sentinel for the caller.
+        assertEquals(4, buffer.readableBytes());
+        assertEquals(9999, buffer.readInt());
+        assertEquals(0, buffer.readableBytes());
+        verify(config, never()).updateSession(anyString(), anyInt());
     }
 }

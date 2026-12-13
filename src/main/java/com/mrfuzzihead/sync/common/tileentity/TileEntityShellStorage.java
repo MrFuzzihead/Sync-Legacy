@@ -170,7 +170,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
     public void writeToNBT(NBTTagCompound tag) {
         super.writeToNBT(tag);
         tag.setBoolean("occupied", this.occupied);
-        tag.setBoolean("syncing", this.canSavePlayer <= 0 && this.syncing);
+        tag.setBoolean("syncing", this.syncing);
         tag.setBoolean("hasPower", this.hasPower);
         tag.setInteger("occupationTime", this.occupationTime);
     }

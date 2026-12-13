@@ -123,7 +123,7 @@ public class TileEntityShellStorageTest {
     }
 
     @Test
-    public void writeToNbtBlanksSyncingWhilePlayerIsBeingSaved() {
+    public void writeToNbtKeepsSyncingFlagWhileSavingIsSuppressed() {
         TileEntityShellStorage tile = createTile(0, 64, 0);
         tile.syncing = true;
         tile.canSavePlayer = 5;
@@ -131,7 +131,12 @@ public class TileEntityShellStorageTest {
         NBTTagCompound tag = new NBTTagCompound();
         tile.writeToNBT(tag);
 
-        assertFalse(tag.getBoolean("syncing"));
+        assertTrue(tag.getBoolean("syncing"));
+
+        TileEntityShellStorage loaded = new TileEntityShellStorage();
+        loaded.readFromNBT(tag);
+
+        assertTrue("the syncing flag round-trips while a save is pending", loaded.syncing);
     }
 
     @Test

@@ -284,7 +284,7 @@ public class TileEntityDualVerticalTest {
     }
 
     @Test
-    public void writeToNbtBlanksPlayerDataWhileSaving() {
+    public void writeToNbtKeepsOwnerAndInventoryWhileSavingIsSuppressed() {
         TestDualVertical tile = createTile(0, 64, 0);
         tile.setPlayerName("Alice");
         tile.setName("Home");
@@ -296,11 +296,36 @@ public class TileEntityDualVerticalTest {
         NBTTagCompound tag = new NBTTagCompound();
         tile.writeToNBT(tag);
 
-        assertEquals("", tag.getString("playerName"));
-        assertTrue(
+        assertEquals("Alice", tag.getString("playerName"));
+        assertEquals(
+            "kept",
             tag.getCompoundTag("playerNBT")
-                .hasNoTags());
-        assertEquals("labels are still saved", "Home", tag.getString("name"));
+                .getString("Inventory"));
+        assertEquals("Home", tag.getString("name"));
+    }
+
+    @Test
+    public void nbtRoundTripPreservesOwnerAndInventoryWithASavePending() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        tile.setName("Home");
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+        tile.canSavePlayer = 5;
+
+        NBTTagCompound tag = new NBTTagCompound();
+        tile.writeToNBT(tag);
+
+        TestDualVertical loaded = new TestDualVertical();
+        loaded.readFromNBT(tag);
+
+        assertEquals("Alice", loaded.getPlayerName());
+        assertEquals(
+            "kept",
+            loaded.getPlayerNBT()
+                .getString("Inventory"));
+        assertEquals("Home", loaded.getName());
     }
 
     @Test

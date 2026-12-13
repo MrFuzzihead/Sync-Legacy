@@ -346,9 +346,9 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         tag.setInteger("face", this.face);
         tag.setBoolean("vacating", this.vacating);
         tag.setBoolean("isHomeUnit", this.isHomeUnit);
-        tag.setString("playerName", this.canSavePlayer > 0 ? "" : this.playerName);
+        tag.setString("playerName", this.playerName);
         tag.setString("name", this.name);
-        tag.setTag("playerNBT", this.canSavePlayer > 0 ? new NBTTagCompound() : this.playerNBT);
+        tag.setTag("playerNBT", this.playerNBT);
         tag.setInteger("rfIntake", this.rfIntake);
     }
 
@@ -377,11 +377,14 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
             buffer.writeFloat(this.powerAmount());
             ByteBufUtils.writeUTF8String(buffer, this.name);
             ByteBufUtils.writeUTF8String(buffer, this.worldObj.provider.getDimensionName());
-            buffer.writeBoolean(this.getClass() == TileEntityShellConstructor.class);
+            boolean isConstructor = this.getClass() == TileEntityShellConstructor.class;
+            buffer.writeBoolean(isConstructor);
             buffer.writeBoolean(this.isHomeUnit);
-            NBTTagCompound invTag = new NBTTagCompound();
-            invTag.setTag("Inventory", generateShowableEquipTags(this.playerNBT));
-            ByteBufUtils.writeTag(buffer, invTag);
+            if (!isConstructor) {
+                NBTTagCompound invTag = new NBTTagCompound();
+                invTag.setTag("Inventory", generateShowableEquipTags(this.playerNBT));
+                ByteBufUtils.writeTag(buffer, invTag);
+            }
         }
     }
 

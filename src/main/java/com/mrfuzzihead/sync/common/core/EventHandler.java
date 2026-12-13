@@ -23,6 +23,7 @@ import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 
 import org.apache.logging.log4j.Level;
 
+import com.mrfuzzihead.sync.client.core.RadialMenuSelection;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
@@ -52,67 +53,16 @@ public class EventHandler {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.currentScreen == null && event.keyBind.isPressed()) {
             if (event.keyBind.keyIndex == -100) {
-                double mag = Math.sqrt(
-                    Sync.proxy.tickHandlerClient.radialDeltaX * Sync.proxy.tickHandlerClient.radialDeltaX
-                        + Sync.proxy.tickHandlerClient.radialDeltaY * Sync.proxy.tickHandlerClient.radialDeltaY);
-                double magAcceptance = 0.8;
-                double radialAngle = -720.0;
-                if (mag > magAcceptance) {
-                    double aSin = Math.toDegrees(Math.asin(Sync.proxy.tickHandlerClient.radialDeltaX));
-                    if (Sync.proxy.tickHandlerClient.radialDeltaY >= 0.0
-                        && Sync.proxy.tickHandlerClient.radialDeltaX >= 0.0) {
-                        radialAngle = aSin;
-                    } else if (Sync.proxy.tickHandlerClient.radialDeltaY < 0.0
-                        && Sync.proxy.tickHandlerClient.radialDeltaX >= 0.0) {
-                            radialAngle = 90.0 + (90.0 - aSin);
-                        } else if (Sync.proxy.tickHandlerClient.radialDeltaY < 0.0
-                            && Sync.proxy.tickHandlerClient.radialDeltaX < 0.0) {
-                                radialAngle = 180.0 - aSin;
-                            } else if (Sync.proxy.tickHandlerClient.radialDeltaY >= 0.0
-                                && Sync.proxy.tickHandlerClient.radialDeltaX < 0.0) {
-                                    radialAngle = 270.0 + (90.0 + aSin);
-                                }
-                }
-
-                if (mag > 0.9999999) {
-                    mag = Math.round(mag);
-                }
-
-                ArrayList<ShellState> selectedShells = new ArrayList<>(Sync.proxy.tickHandlerClient.shells);
-                Collections.sort(selectedShells);
-
-                for (int i = selectedShells.size() - 1; i >= 0; i--) {
-                    ShellState state = selectedShells.get(i);
-                    if (state.playerState == null || state.dimension != mc.theWorld.provider.dimensionId
-                        && (Sync.config.getSessionInt("allowCrossDimensional") == 0
-                            || Sync.config.getSessionInt("allowCrossDimensional") == 1
-                                && (state.dimension == 1 && mc.theWorld.provider.dimensionId != 1
-                                    || state.dimension != 1 && mc.theWorld.provider.dimensionId == 1))) {
-                        selectedShells.remove(i);
-                    }
-
-                    if (Sync.proxy.tickHandlerClient.lockedStorage != null
-                        && Sync.proxy.tickHandlerClient.lockedStorage.xCoord == state.xCoord
-                        && Sync.proxy.tickHandlerClient.lockedStorage.yCoord == state.yCoord
-                        && Sync.proxy.tickHandlerClient.lockedStorage.zCoord == state.zCoord
-                        && Sync.proxy.tickHandlerClient.lockedStorage.getWorldObj().provider.dimensionId
-                            == state.dimension) {
-                        selectedShells.remove(i);
-                    }
-                }
-
-                ShellState selected = null;
-
-                for (int i = 0; i < selectedShells.size(); i++) {
-                    float leeway = 360.0F / selectedShells.size();
-                    if (mag > magAcceptance * 0.75 && (i == 0
-                        && (radialAngle < leeway / 2.0F && radialAngle >= 0.0 || radialAngle > 360.0F - leeway / 2.0F)
-                        || i != 0 && radialAngle < leeway * i + leeway / 2.0F
-                            && radialAngle > leeway * i - leeway / 2.0F)) {
-                        selected = selectedShells.get(i);
-                        break;
-                    }
-                }
+                ArrayList<ShellState> orderedShells = new ArrayList<>(Sync.proxy.tickHandlerClient.shells);
+                Collections.sort(orderedShells);
+                int allowCrossDimensional = Sync.config.getSessionInt("allowCrossDimensional");
+                ShellState selected = RadialMenuSelection.select(
+                    orderedShells,
+                    Sync.proxy.tickHandlerClient.lockedStorage,
+                    allowCrossDimensional,
+                    mc.theWorld.provider.dimensionId,
+                    Sync.proxy.tickHandlerClient.radialDeltaX,
+                    Sync.proxy.tickHandlerClient.radialDeltaY);
 
                 if (selected != null
                     && selected.buildProgress >= Sync.config.getSessionInt("shellConstructionPowerRequirement")

@@ -6,6 +6,7 @@ import java.util.List;
 
 import net.minecraft.block.Block;
 import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.entity.player.EntityPlayer;
@@ -30,6 +31,8 @@ import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Loader;
@@ -65,7 +68,15 @@ import ichun.common.iChunUtil;
     acceptableRemoteVersions = "[4.0.0,4.1.0)")
 public class Sync implements IConfigUser {
 
-    @Instance("Sync")
+    public static final String MOD_ID = "sync";
+    // The Waila payload is a name resolved at runtime by Waila, so it must stay a literal here. A class literal
+    // against the client-only HUDHandlerSync would link that class during static initialization and crash a
+    // dedicated server that has no Waila installed. SyncMetadataTest pins this exact name.
+    public static final String WAILA_REGISTER_PAYLOAD = "com.mrfuzzihead.sync.client.HUDHandlerSync.callbackRegister";
+    public static final String AE2_DUAL_VERTICAL_PAYLOAD = TileEntityDualVertical.class.getName();
+    public static final String AE2_TREADMILL_PAYLOAD = TileEntityTreadmill.class.getName();
+
+    @Instance("sync")
     public static Sync instance;
     @SidedProxy(
         clientSide = "com.mrfuzzihead.sync.client.core.ClientProxy",
@@ -218,10 +229,9 @@ public class Sync implements IConfigUser {
         ForgeChunkManager.setForcedChunkLoadingCallback(this, new ChunkLoadHandler());
         hasMorphMod = Loader.isModLoaded("Morph");
         hasCoFHCore = Loader.isModLoaded("CoFHCore");
-        FMLInterModComms
-            .sendMessage("AppliedEnergistics", "movabletile", "sync.common.tileentity.TileEntityDualVertical");
-        FMLInterModComms.sendMessage("AppliedEnergistics", "movabletile", "sync.common.tileentity.TileEntityTreadmill");
-        FMLInterModComms.sendMessage("Waila", "register", "sync.client.HUDHandlerSync.callbackRegister");
+        FMLInterModComms.sendMessage("AppliedEnergistics", "movabletile", AE2_DUAL_VERTICAL_PAYLOAD);
+        FMLInterModComms.sendMessage("AppliedEnergistics", "movabletile", AE2_TREADMILL_PAYLOAD);
+        FMLInterModComms.sendMessage("Waila", "register", WAILA_REGISTER_PAYLOAD);
         treadmillEntityHashMap.put(EntityWolf.class, 4);
         treadmillEntityHashMap.put(EntityPig.class, 2);
     }
@@ -271,11 +281,7 @@ public class Sync implements IConfigUser {
                     try {
                         String entityClassName = s[0];
                         int entityPower = Integer.valueOf(s[1]);
-                        Class entityClass = Class.forName(entityClassName);
-                        if (EntityPlayer.class.isAssignableFrom(entityClass)) {
-                            logger.log(Level.WARN, "Seriously? You're gonna try that?");
-                        } else {
-                            treadmillEntityHashMap.put(entityClass, entityPower);
+                        if (registerTreadmillEntity(entityClassName, entityPower, message.getSender())) {
                             logger.info(
                                 String.format(
                                     "Registered IMC treadmill register from %s for %s with power %s",
@@ -287,14 +293,66 @@ public class Sync implements IConfigUser {
                         logger.log(
                             Level.WARN,
                             "Invalid IMC treadmill register (power not integer) received from " + message.getSender());
-                    } catch (ClassNotFoundException var9) {
-                        logger.log(
-                            Level.WARN,
-                            "Invalid IMC treadmill register (class not found) received from " + message.getSender());
                     }
                 }
             }
         }
+    }
+
+    /** Registers an entity class for treadmill power. Returns false (and logs a warning) for invalid input. */
+    public static boolean registerTreadmillEntity(String entityClassName, int entityPower) {
+        return registerTreadmillEntity(entityClassName, entityPower, null);
+    }
+
+    private static boolean registerTreadmillEntity(String entityClassName, int entityPower, String sender) {
+        String receivedFrom = sender == null ? "" : " received from " + sender;
+
+        if (entityClassName == null) {
+            logger.log(Level.WARN, "Invalid IMC treadmill register (null class name)" + receivedFrom);
+            return false;
+        }
+
+        String trimmedClassName = entityClassName.trim();
+        if (trimmedClassName.isEmpty()) {
+            logger.log(Level.WARN, "Invalid IMC treadmill register (empty class name)" + receivedFrom);
+            return false;
+        }
+
+        if (entityPower < 0) {
+            logger.log(
+                Level.WARN,
+                String.format(
+                    "Invalid IMC treadmill register (negative power %s) for %s%s",
+                    entityPower,
+                    trimmedClassName,
+                    receivedFrom));
+            return false;
+        }
+
+        Class entityClass;
+        try {
+            entityClass = Class.forName(trimmedClassName);
+        } catch (ClassNotFoundException e) {
+            logger.log(
+                Level.WARN,
+                "Invalid IMC treadmill register (class not found) for " + trimmedClassName + receivedFrom);
+            return false;
+        }
+
+        if (EntityPlayer.class.isAssignableFrom(entityClass)) {
+            logger.log(Level.WARN, "Seriously? You're gonna try that?");
+            return false;
+        }
+
+        if (!EntityLiving.class.isAssignableFrom(entityClass)) {
+            logger.log(
+                Level.WARN,
+                "Invalid IMC treadmill register (not a living entity) for " + trimmedClassName + receivedFrom);
+            return false;
+        }
+
+        treadmillEntityHashMap.put(entityClass, entityPower);
+        return true;
     }
 
     public static void mapHardmodeRecipe() {

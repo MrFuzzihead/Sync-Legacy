@@ -100,8 +100,7 @@ public class PacketShellStateTest extends PacketTestSupport {
         assertFalse(decoded.isHome);
         assertNull(decoded.tag);
         assertEquals(5.0F, decoded.powerReceived, 0.0F);
-        // writeTo always writes the inventory tag, but readFrom skips it for constructors.
-        assertTrue(buffer.readableBytes() > 0);
+        assertEquals(0, buffer.readableBytes());
     }
 
     @Test

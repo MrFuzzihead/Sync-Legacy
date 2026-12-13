@@ -1,5 +1,7 @@
 package com.mrfuzzihead.sync.common.packet;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
@@ -82,26 +84,13 @@ public class PacketShellState extends AbstractPacket {
             state.dimName = this.dimName;
             state.isConstructor = this.isConstructor;
             state.isHome = this.isHome;
-            boolean add = true;
 
-            for (int ix = Sync.proxy.tickHandlerClient.shells.size() - 1; ix >= 0; ix--) {
-                ShellState state1 = Sync.proxy.tickHandlerClient.shells.get(ix);
-                if (state1.matches(state)) {
-                    Sync.proxy.tickHandlerClient.shells.remove(ix);
-                }
+            upsertShell(Sync.proxy.tickHandlerClient.shells, state);
 
-                if (!Sync.proxy.tickHandlerClient.shells.contains(state)) {
-                    Sync.proxy.tickHandlerClient.shells.add(ix, state);
-                }
-
-                add = false;
+            if (state.playerState == null) {
+                state.playerState = TileEntityShellStorage
+                    .createPlayer(mc.theWorld, mc.thePlayer.getCommandSenderName());
             }
-
-            if (add) {
-                Sync.proxy.tickHandlerClient.shells.add(state);
-            }
-
-            state.playerState = TileEntityShellStorage.createPlayer(mc.theWorld, mc.thePlayer.getCommandSenderName());
             if (!state.isConstructor) {
                 NBTTagCompound tag = this.tag;
                 if (tag.hasKey("Inventory")) {
@@ -109,5 +98,27 @@ public class PacketShellState extends AbstractPacket {
                 }
             }
         }
+    }
+
+    /**
+     * Inserts the given shell state into the client list, replacing an existing entry for the same block instead of
+     * appending a duplicate.
+     *
+     * @return true when an existing entry was replaced in place, false when the state was appended
+     */
+    static boolean upsertShell(List<ShellState> shells, ShellState state) {
+        for (int i = 0; i < shells.size(); i++) {
+            ShellState existing = shells.get(i);
+            if (existing.matches(state)) {
+                if (existing.playerState != null) {
+                    state.playerState = existing.playerState;
+                }
+                shells.set(i, state);
+                return true;
+            }
+        }
+
+        shells.add(state);
+        return false;
     }
 }
