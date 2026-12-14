@@ -29,6 +29,18 @@ import ichun.common.core.network.ChannelHandler;
 
 public class CommonProxy {
 
+    // DO NOT RENAME - save/registry identifier. These strings are written into world saves and
+    // matched by Forge against existing worlds; changing any value orphans existing blocks, items
+    // and tile entities. The values are pinned by CommonProxyTest.registryNamesAreFrozen.
+    public static final String BLOCK_NAME = "Sync_ShellConstructor";
+    public static final String ITEM_BLOCK_PLACER = "Sync_BlockPlacer";
+    public static final String ITEM_PLACEHOLDER = "Sync_ItemPlaceholder";
+    public static final String TE_SHELL_CONSTRUCTOR = "Sync_TEShellConstructor";
+    public static final String TE_SHELL_STORAGE = "Sync_TEShellStorage";
+    public static final String TE_TREADMILL = "Sync_TETreadmill";
+    /** Mod network channel name; part of the on-the-wire handshake and of saved channel registrations. */
+    public static final String NETWORK_CHANNEL = "Sync";
+
     public TickHandlerClient tickHandlerClient;
 
     public void initMod() {
@@ -53,14 +65,19 @@ public class CommonProxy {
             new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_TREADMILL),
             new Object[] { "  D", "CCI", "OOR", 'O', Blocks.obsidian, 'C', new ItemStack(Blocks.carpet, 1, 15), 'I',
                 Blocks.iron_bars, 'D', Blocks.daylight_detector, 'R', Items.redstone });
-        GameRegistry.registerBlock(Sync.blockDualVertical, "Sync_ShellConstructor");
-        GameRegistry.registerItem(Sync.itemBlockPlacer, "Sync_BlockPlacer");
-        GameRegistry.registerItem(Sync.itemPlaceholder, "Sync_ItemPlaceholder");
-        GameRegistry.registerTileEntity(TileEntityShellConstructor.class, "Sync_TEShellConstructor");
-        GameRegistry.registerTileEntity(TileEntityShellStorage.class, "Sync_TEShellStorage");
-        GameRegistry.registerTileEntity(TileEntityTreadmill.class, "Sync_TETreadmill");
+        GameRegistry.registerBlock(Sync.blockDualVertical, BLOCK_NAME);
+        GameRegistry.registerItem(Sync.itemBlockPlacer, ITEM_BLOCK_PLACER);
+        GameRegistry.registerItem(Sync.itemPlaceholder, ITEM_PLACEHOLDER);
+        GameRegistry.registerTileEntity(TileEntityShellConstructor.class, TE_SHELL_CONSTRUCTOR);
+        GameRegistry.registerTileEntity(TileEntityShellStorage.class, TE_SHELL_STORAGE);
+        GameRegistry.registerTileEntity(TileEntityTreadmill.class, TE_TREADMILL);
+        // ARCH-7 / DO NOT REORDER: the packet discriminator id written to the wire is the INDEX of
+        // each class in this array. Appending a new packet at the end is safe; inserting, removing or
+        // reordering any entry renumbers the protocol and breaks compatibility with existing clients
+        // and worlds (acceptableRemoteVersions does not protect them). The order is pinned by
+        // CommonProxyTest.packetDiscriminatorOrderIsFrozen.
         Sync.channels = ChannelHandler.getChannelHandlers(
-            "Sync",
+            NETWORK_CHANNEL,
             new Class[] { PacketSyncRequest.class, PacketZoomCamera.class, PacketPlayerDeath.class,
                 PacketUpdatePlayerOnZoomFinish.class, PacketPlayerEnterStorage.class, PacketShellDeath.class,
                 PacketSession.class, PacketClearShellList.class, PacketShellState.class, PacketNBT.class });

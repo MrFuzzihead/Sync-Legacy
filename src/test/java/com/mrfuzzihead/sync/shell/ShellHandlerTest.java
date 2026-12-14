@@ -412,6 +412,7 @@ public class ShellHandlerTest {
             ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
             packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(1));
             assertTrue(((PacketShellState) sent.getValue()).remove);
+            assertEquals(bottom, ((PacketShellState) sent.getValue()).dv);
         }
     }
 
@@ -426,6 +427,26 @@ public class ShellHandlerTest {
 
             packets.verify(() -> PacketHandler.sendToPlayer(any(), any(AbstractPacket.class), eq(player)), never());
         }
+    }
+
+    @Test
+    public void removeShellWithANullNameWarnsAndDoesNotThrow() {
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+        ShellHandler.addShell(PLAYER_NAME, shell, false);
+
+        ShellHandler.removeShell(null, shell);
+
+        assertTrue(
+            "a null name must not deregister anything",
+            ShellHandler.playerShells.containsEntry(PLAYER_NAME, shell));
+        assertTrue(ShellHandler.isShellAlreadyRegistered(shell));
+        verify(shell, never()).reset();
+
+        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
+        verify(logger, times(1)).log(eq(Level.WARN), messages.capture());
+        assertTrue(
+            messages.getValue()
+                .contains("Attempted to remove a shell but something was null for null"));
     }
 
     /**

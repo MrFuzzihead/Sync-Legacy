@@ -73,6 +73,32 @@ public class SyncMetadataTest {
     }
 
     @Test
+    public void acceptableRemoteVersionsIsOpen() {
+        Mod mod = Sync.class.getAnnotation(Mod.class);
+
+        assertNotNull("@Mod must be present on Sync", mod);
+        assertEquals(
+            "acceptableRemoteVersions must stay open: dev builds use git-hash versions, so any range rejects them",
+            "*",
+            mod.acceptableRemoteVersions());
+    }
+
+    @Test
+    public void dependenciesDeclareTheOptionalMorphIntegration() {
+        Mod mod = Sync.class.getAnnotation(Mod.class);
+
+        assertNotNull("@Mod must be present on Sync", mod);
+        String dependencies = mod.dependencies();
+
+        assertTrue(
+            "dependencies must hard-require iChunUtil: " + dependencies,
+            dependencies.contains("required-after:iChunUtil"));
+        assertTrue("dependencies must order after CoFHCore: " + dependencies, dependencies.contains("after:CoFHCore"));
+        assertTrue("dependencies must order after Waila: " + dependencies, dependencies.contains("after:Waila"));
+        assertTrue("dependencies must order after Morph: " + dependencies, dependencies.contains("after:Morph"));
+    }
+
+    @Test
     public void wailaImcPayloadResolvesToAStaticRegistrationMethod() throws Exception {
         String payload = Sync.WAILA_REGISTER_PAYLOAD;
 
@@ -82,7 +108,7 @@ public class SyncMetadataTest {
         String className = payload.substring(0, lastDot);
         String methodName = payload.substring(lastDot + 1);
 
-        assertEquals("com.mrfuzzihead.sync.client.HUDHandlerSync", className);
+        assertEquals("com.mrfuzzihead.sync.client.integration.WailaShellProvider", className);
 
         Class<?> hudHandler = Class.forName(className);
         Method callbackRegister = hudHandler

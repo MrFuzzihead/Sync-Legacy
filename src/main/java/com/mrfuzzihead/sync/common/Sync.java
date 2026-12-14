@@ -61,19 +61,21 @@ import ichun.common.core.updateChecker.ModVersionChecker;
 import ichun.common.core.updateChecker.ModVersionInfo;
 import ichun.common.iChunUtil;
 
+// acceptableRemoteVersions is deliberately open: Tags.VERSION is a git-hash string in dev builds, so a range keyed
+// to 4.0.x would reject identical dev builds. The wire format, not the version, is the compatibility contract.
 @Mod(
     modid = "sync",
     name = "Sync",
     version = Tags.VERSION,
-    dependencies = "required-after:iChunUtil@[4.0.0,);after:CoFHCore;after:Waila",
-    acceptableRemoteVersions = "[4.0.0,4.1.0)")
+    dependencies = "required-after:iChunUtil@[4.0.0,);after:CoFHCore;after:Waila;after:Morph",
+    acceptableRemoteVersions = "*")
 public class Sync implements IConfigUser {
 
     public static final String MOD_ID = "sync";
     // The Waila payload is a name resolved at runtime by Waila, so it must stay a literal here. A class literal
-    // against the client-only HUDHandlerSync would link that class during static initialization and crash a
-    // dedicated server that has no Waila installed. SyncMetadataTest pins this exact name.
-    public static final String WAILA_REGISTER_PAYLOAD = "com.mrfuzzihead.sync.client.HUDHandlerSync.callbackRegister";
+    // against the client-only provider would link that class during static initialization and crash a dedicated
+    // server that has no Waila installed. SyncMetadataTest pins this exact name.
+    public static final String WAILA_REGISTER_PAYLOAD = "com.mrfuzzihead.sync.client.integration.WailaShellProvider.callbackRegister";
     public static final String AE2_DUAL_VERTICAL_PAYLOAD = TileEntityDualVertical.class.getName();
     public static final String AE2_TREADMILL_PAYLOAD = TileEntityTreadmill.class.getName();
 

@@ -2,7 +2,9 @@ package com.mrfuzzihead.sync.tileentity;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -18,10 +20,14 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.nbt.NBTTagList;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.apache.logging.log4j.Logger;
@@ -31,9 +37,13 @@ import org.junit.Test;
 import org.mockito.InOrder;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 
+import cpw.mods.fml.relauncher.Side;
 import ichun.common.core.config.Config;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 
 /**
  * Behavior tests for the shared dual vertical base tile entity: defaults, null tolerant accessors, reset and
@@ -78,6 +88,9 @@ public class TileEntityDualVerticalTest {
 
     private World world;
 
+    /** Throwaway item the equip-preview tests register, so item NBT survives a headless round trip. */
+    private static Item previewItem;
+
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
@@ -88,6 +101,10 @@ public class TileEntityDualVerticalTest {
         Sync.config = this.config;
         Sync.logger = mock(Logger.class);
         this.world = mock(World.class);
+        WorldProvider provider = mock(WorldProvider.class);
+        provider.dimensionId = 0;
+        when(provider.getDimensionName()).thenReturn("Overworld");
+        setWorldField(this.world, "provider", provider);
         registerTileEntityMapping();
     }
 
@@ -142,6 +159,85 @@ public class TileEntityDualVerticalTest {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("unable to read field " + name, e);
         }
+    }
+
+    /** Assigns a {@link World} field, walking up the hierarchy since {@code provider} lives on the base class. */
+    private static void setWorldField(World target, String name, Object value) {
+        Class<?> type = World.class;
+        while (type != null) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                field.set(target, value);
+                return;
+            } catch (NoSuchFieldException e) {
+                type = type.getSuperclass();
+            } catch (IllegalAccessException e) {
+                throw new AssertionError("unable to set world field " + name, e);
+            }
+        }
+        throw new AssertionError("unknown world field " + name);
+    }
+
+    /**
+     * Returns the item the preview tests use, registering it on first use. A headless test JVM never boots the game, so
+     * the vanilla item registry is empty and any stack written to NBT would decode back to {@code null}.
+     */
+    private static Item previewItem() {
+        if (previewItem == null) {
+            Item item = new Item().setUnlocalizedName("sync_test_preview");
+            try {
+                Method register = Item.itemRegistry.getClass()
+                    .getDeclaredMethod("addObjectRaw", int.class, String.class, Object.class);
+                register.setAccessible(true);
+                register.invoke(Item.itemRegistry, 8801, "sync:test_preview", item);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError("unable to register the test preview item", e);
+            }
+            previewItem = item;
+        }
+
+        return previewItem;
+    }
+
+    /** Builds one inventory entry the way {@code InventoryPlayer} does: a stack tag with a {@code Slot} byte. */
+    private static NBTTagCompound equipEntry(int slot, int damage) {
+        NBTTagCompound entry = new ItemStack(previewItem(), 1, damage).writeToNBT(new NBTTagCompound());
+        entry.setByte("Slot", (byte) slot);
+        return entry;
+    }
+
+    private static NBTTagCompound playerTag(int selectedSlot, NBTTagCompound... entries) {
+        NBTTagList inventory = new NBTTagList();
+        for (NBTTagCompound entry : entries) {
+            inventory.appendTag(entry);
+        }
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setInteger("SelectedItemSlot", selectedSlot);
+        tag.setTag("Inventory", inventory);
+        return tag;
+    }
+
+    private static String previewSlots(NBTTagList preview) {
+        StringBuilder slots = new StringBuilder();
+        int count = preview == null ? 0 : preview.tagCount();
+        for (int i = 0; i < count; i++) {
+            int slot = preview.getCompoundTagAt(i)
+                .getByte("Slot") & 255;
+            slots.append(slot)
+                .append(';');
+        }
+        return slots.toString();
+    }
+
+    /** Writes the shell state into a fresh buffer and reads it back, the way the client receives it. */
+    private static PacketShellState roundTripShellState(TileEntityDualVertical tile) {
+        ByteBuf buffer = Unpooled.buffer();
+        new PacketShellState(tile, false).writeTo(buffer, Side.CLIENT);
+        PacketShellState decoded = new PacketShellState();
+        decoded.readFrom(buffer, Side.CLIENT);
+        assertEquals(0, buffer.readableBytes());
+        return decoded;
     }
 
     @Test
@@ -521,6 +617,85 @@ public class TileEntityDualVerticalTest {
         order.verify(rules, times(2))
             .setOrCreateGameRule("keepInventory", "false");
         verify(rules, never()).setOrCreateGameRule("keepInventory", "true");
+    }
+
+    @Test
+    public void showableEquipTagsAreCachedWhileTheTagIsUnchanged() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerNBT(playerTag(2, equipEntry(2, 0), equipEntry(100, 0)));
+
+        NBTTagList first = tile.getShowableEquipTags();
+        NBTTagList second = tile.getShowableEquipTags();
+
+        assertSame("an unchanged tag must reuse the cached preview", first, second);
+        assertEquals("the selected item and the armor piece both survive", 2, first.tagCount());
+        int heldSlot = first.getCompoundTagAt(0)
+            .getByte("Slot") & 255;
+        int bootsSlot = first.getCompoundTagAt(1)
+            .getByte("Slot") & 255;
+        assertEquals(0, heldSlot);
+        assertEquals(1, bootsSlot);
+    }
+
+    @Test
+    public void showableEquipTagsAreRebuiltWhenTheTagIsReplaced() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerNBT(playerTag(2, equipEntry(2, 0), equipEntry(100, 0)));
+        NBTTagList before = tile.getShowableEquipTags();
+
+        tile.setPlayerNBT(playerTag(5, equipEntry(5, 7)));
+        NBTTagList after = tile.getShowableEquipTags();
+
+        assertNotSame("a replaced tag must drop the cached preview", before, after);
+        assertEquals(1, after.tagCount());
+        int heldSlot = after.getCompoundTagAt(0)
+            .getByte("Slot") & 255;
+        int damage = after.getCompoundTagAt(0)
+            .getShort("Damage");
+        assertEquals(0, heldSlot);
+        assertEquals(7, damage);
+    }
+
+    @Test
+    public void invalidateShowableEquipTagsForcesARebuild() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        NBTTagCompound tag = playerTag(2, equipEntry(2, 0));
+        tile.setPlayerNBT(tag);
+        NBTTagList before = tile.getShowableEquipTags();
+
+        tile.invalidateShowableEquipTags();
+        tag.getTagList("Inventory", 10)
+            .appendTag(equipEntry(101, 0));
+        NBTTagList after = tile.getShowableEquipTags();
+
+        assertNotSame("an invalidated cache must be rebuilt", before, after);
+        assertEquals("the in-place inventory edit must show up", 2, after.tagCount());
+        int bootsSlot = after.getCompoundTagAt(1)
+            .getByte("Slot") & 255;
+        assertEquals(2, bootsSlot);
+    }
+
+    @Test
+    public void writeShellStateDataUsesTheCachedPreview() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        tile.setName("Home");
+        tile.setPlayerNBT(playerTag(2, equipEntry(2, 0), equipEntry(100, 0)));
+
+        PacketShellState first = roundTripShellState(tile);
+        PacketShellState second = roundTripShellState(tile);
+        String firstSlots = previewSlots(first.tag.getTagList("Inventory", 10));
+        String secondSlots = previewSlots(second.tag.getTagList("Inventory", 10));
+
+        assertEquals("0;1;", firstSlots);
+        assertEquals("both packets must carry the same slots while the tag is unchanged", firstSlots, secondSlots);
+
+        tile.setPlayerNBT(playerTag(2, equipEntry(101, 0)));
+        PacketShellState third = roundTripShellState(tile);
+        String thirdSlots = previewSlots(third.tag.getTagList("Inventory", 10));
+
+        assertEquals("2;", thirdSlots);
+        assertNotEquals("a replaced tag must change the written payload", firstSlots, thirdSlots);
     }
 
     /**

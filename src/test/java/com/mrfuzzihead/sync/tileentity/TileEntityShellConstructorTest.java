@@ -106,6 +106,16 @@ public class TileEntityShellConstructorTest {
         }
     }
 
+    private static int getRfIntake(TileEntityDualVertical tile) {
+        try {
+            Field field = TileEntityDualVertical.class.getDeclaredField("rfIntake");
+            field.setAccessible(true);
+            return field.getInt(tile);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to read rfIntake", e);
+        }
+    }
+
     @Test
     public void constructorUsesNeutralDefaults() {
         TileEntityShellConstructor tile = new TileEntityShellConstructor();
@@ -276,6 +286,38 @@ public class TileEntityShellConstructorTest {
         tile.updateEntity();
 
         assertEquals(0.0F, tile.constructionProgress, 0.0F);
+    }
+
+    @Test
+    public void updatePublishesAChangedPowerIntake() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        ShellHandler.addShell("Alice", tile, false);
+
+        setPowReceived(tile, 40);
+        tile.updateEntity();
+
+        assertEquals("a jump from zero past the 5 % buffer threshold publishes the new intake", 40, getRfIntake(tile));
+        assertEquals("the buffer is consumed by publishing", 0, tile.rfBuffer);
+        verify(this.world, times(1)).markBlockForUpdate(0, 64, 0);
+    }
+
+    @Test
+    public void updateDoesNotPublishAnUnchangedIntake() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        ShellHandler.addShell("Alice", tile, false);
+
+        setPowReceived(tile, 40);
+        tile.updateEntity();
+        assertEquals(40, getRfIntake(tile));
+
+        // Same power again: the buffer stays at zero and the relative delta is under 10 %, so nothing is re-sent.
+        setPowReceived(tile, 40);
+        tile.updateEntity();
+
+        assertEquals(40, getRfIntake(tile));
+        verify(this.world, times(1)).markBlockForUpdate(0, 64, 0);
     }
 
     @Test

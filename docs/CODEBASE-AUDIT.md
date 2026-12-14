@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 7: **80.4 % line / 63.2 % branch**, 436 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 8: **81.4 % line / 64.2 % branch**, 453 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -75,6 +75,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
 | 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue ✅ | ✅ complete | `spotlessCheck`, `check` (407 tests), `gameTestServer` (79/79) | 77.8 % line / 61.0 % branch |
 | 7 | BUG-12/13/14, PERF-9/10, ARCH-3/4/5, FEAT-2/5, Sync lifecycle coverage | ✅ complete | `spotlessCheck`, `check` (436 tests), `gameTestServer` (79/79) | 80.4 % line / 63.2 % branch |
+| 8 | BUG-15, ARCH-7/8/10 (Waila half), ARCH-13/15, PERF-8 (caching), PERF-19, REF-20, wire-id and RF coverage | ✅ complete | `spotlessCheck`, `check` (453 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -282,17 +283,35 @@ only the current run's `latest.log` / `*-latest.log` and required `SYNC_GAMETEST
 test asserted `syncing` on a base tile entity that has no such field, and the typed treadmill map broke a test fixture
 that stored it as `Map<Class, Integer>`.
 
+#### Batch 8 — wire ids, metadata, preview cache, Waila rename ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| BUG-15 | `acceptableRemoteVersions = "*"` with a comment that the wire format, not the version, is the contract. | `acceptableRemoteVersionsIsOpen` |
+| ARCH-7 | The packet array order is documented as the wire discriminator and pinned by an ordered assertion. | `packetDiscriminatorOrderIsFrozen` |
+| ARCH-8 | `CommonProxy` constants (`BLOCK_NAME`, `ITEM_*`, `TE_*`, `NETWORK_CHANNEL`) replace the registry literals with "do not rename" comments; values unchanged. | `registryNamesAreFrozen`, `networkChannelNameIsFrozen`, existing registration tests |
+| ARCH-13/15 | `jitpack.yml` gets a JDK pin and `publishToMavenLocal`; `mcmod.info` declares `requiredMods: ["iChunUtil"]` and `useDependencyInformation: true`. | `jitpackPublishesToMavenLocal`, `mcmodInfoDeclaresTheRequiredMod` |
+| PERF-8 (caching) | `TileEntityDualVertical.getShowableEquipTags()` caches the 5-slot preview by NBT identity, invalidated on `setPlayerNBT`/`readFromNBT`/`reset` and after the in-place snapshot mutations; `writeShellStateData` uses it. The repeated inventory deserialisation per packet is gone. | 4 tests incl. cache identity, replacement, explicit invalidation and the packet payload |
+| PERF-19 | WAILA uses one static `DecimalFormat`. | existing WAILA tests |
+| REF-20 | `HUDHandlerSync` moved to `client/integration/WailaShellProvider`; `Sync.WAILA_REGISTER_PAYLOAD` updated to the new name; `@Optional.Interface(modid = "Waila")` added. | `wailaImcPayloadResolvesToAStaticRegistrationMethod` |
+| Coverage | Treadmill RF distribution (reflection), constructor RF-buffer branch, and the packet/registry pins. `common.tileentity` 75.6 → 78.5 line / 61.4 branch; global 81.4 / 64.2. | floors: 0.79/0.62, tileentity 0.76/0.58, packet branch 0.67, core 0.89 |
+
+**Test-fixture note:** the preview tests register one throwaway item through the registry's raw path, because the
+headless item registry is empty and every serialized item would otherwise decode to null. The registry is global, so
+this is a deliberate, idempotent fixture rather than per-test state.
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
 | REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
 | REF-13 — packet helper extraction | Wire-format risk (field order is frozen); the only safe part (moving `PacketZoomCamera` decode state) needs its own focused batch |
-| REF-20 — rename `HUDHandlerSync` to a Waila provider name | Cosmetic; must land atomically with the IMC payload constant and `SyncMetadataTest` |
 | REF-21 — rename `ItemPlaceholder` to `ItemSyncCore` | Cosmetic; touches item identity, lang keys and recipes |
 | REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
 | ARCH-6 — persistent shell registry (`WorldSavedData`) | L-sized feature (batch 5 roadmap); unrelated to the batch-6 milestones |
-| PERF-7…PERF-19 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
+| PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
+| PERF-8 batching — one roster packet instead of one per shell | Needs a new packet discriminator and a client handler; the per-shell preview cache already removed the CPU cost |
+| ARCH-10 remainder — wrap Morph call sites in `@Optional.Method` helpers | Defensive only; the current boolean guard works because the call signatures use primitives |
 
 
 ---
@@ -317,7 +336,7 @@ Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior 
 | BUG-12 | Low | ✅ **Fixed (batch 2, completed batch 7)** — `rfPerTick` returns 0 for a non-positive ratio; the `ratioRF` config minimum is now 1 | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
 | BUG-13 | Low | ✅ **Fixed (batch 7)** — the floor-removal path drops one placer and clears the orphaned top half | `BlockDualVertical.java:413-421` |
 | BUG-14 | Low | ✅ **Fixed (batch 7)** — a same-class partner with a stale link is cleared by `removedByPlayer`/`breakBlock` | `BlockDualVertical.java:413-435` |
-| BUG-15 | Low | `acceptableRemoteVersions = "[4.0.0,4.1.0)"` versus a git-hash build version may make FML reject identical dev builds | `common/Sync.java:65` |
+| BUG-15 | Low | ✅ **Fixed (batch 8)** — `acceptableRemoteVersions = "*"`; the wire format is the contract, not the version | `common/Sync.java:65` |
 
 ### BUG-1 — a world save during a sync destroys the backup body ✅ **FIXED (batch 1)**
 
@@ -525,7 +544,7 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ✅ **Fixed (batch 5)** — neighbour lookup cached per world tick |
 | PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | ✅ **Fixed (batch 6, M1)** — slim tag; `playerNBT` only while syncing |
 | PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
-| PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | 50 shells ≈ 400 TE lookups + 2,000 item deserializations per login |
+| PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | ✅ **Fixed (batch 8, caching)** — the 5-slot preview is cached per TE; batching the packets remains deferred |
 | PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ✅ **Fixed (batch 7)** — unowned units return before the power block |
 | PERF-10 | Constructors fire a 6-neighbour state notification every 2 s forever, including at 100 % | `TileEntityShellConstructor.java:56-62` | ✅ **Fixed (batch 7)** — notify only while progress is below the requirement |
 
@@ -541,7 +560,7 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-16 | Every `EntityShellDestruction` allocates its own `ModelPixel` (~1,280 `ModelRenderer`s) | `client/entity/EntityShellDestruction.java:25, 37` | 30–40 k objects / several MB per death |
 | PERF-17 | Skin caches are unbounded and GL textures are never deleted or cleared on disconnect | `RenderShellDestruction.java:25-26, 113-118` | slow VRAM + heap leak across worlds |
 | PERF-18 | Treadmill spawns particles on up to 100 % of client ticks | `TileEntityTreadmill.java:126-145, 309-347` | 20 treadmills ≈ 400 particles/s |
-| PERF-19 | WAILA body rebuilds a `DecimalFormat` and translated strings per frame while hovering | `client/HUDHandlerSync.java:35-95` (alloc at `:82`) | ~10 allocations/frame |
+| PERF-19 | WAILA body rebuilds a `DecimalFormat` and translated strings per frame while hovering | `client/HUDHandlerSync.java:35-95` (alloc at `:82`) | ✅ **Fixed (batch 8)** — one static formatter |
 
 ### Verified-clean (do not re-investigate)
 
@@ -602,7 +621,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 
 | ID | Item | Note |
 |---|---|---|
-| REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | Rename to `client/integration/WailaShellProvider`; the rename must land together with the `Sync.java:224` string (ARCH-1) |
+| REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | ✅ **Renamed (batch 8)** to `client/integration/WailaShellProvider`; the IMC payload and its resolving test were updated atomically |
 | REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | Rename to `ItemSyncCore`; the item id string must stay |
 | REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | Either rename to `TileEntityShellBase` + a `Pairable` interface, or accept the asymmetry with a comment |
 | REF-23 | `ModelTreadmill.foorFront` | ✅ **Renamed (batch 3)** to `footFront` |
@@ -662,10 +681,10 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 | ID | Finding | Severity |
 |---|---|---|
 | ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | High |
-| ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | Medium |
-| ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | Medium |
+| ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | ✅ **Fixed (batch 8)** — order documented and pinned by a test | Medium |
+| ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | ✅ **Fixed (batch 8)** — constants with "do not rename" comments, values pinned by tests | Medium |
 | ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
-| ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | Low |
+| ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | ✅ **Partly fixed (batch 8)** — `after:Morph` declared and Waila got `@Optional.Interface`; wrapping the Morph call sites in `@Optional.Method` helpers is deferred | Low |
 
 **ARCH-6 is the largest single architectural gap** and the reason "extra life" cannot be trusted: the feature depends on a global map that is rebuilt by ticking tile entities and cleared on server stop. A per-dimension `WorldSavedData` (player, position, dimension, type, home flag, NBT `version` from day one) would make the registry authoritative, make death-time lookup independent of chunk loading, and make admin tooling possible. Effort L, and it is the prerequisite for FEAT-1.
 
@@ -682,9 +701,9 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 |---|---|---|
 | ARCH-11 | The `game-test.yml` header claims `-DgameTest=true` and "the JaCoCo agent attached"; neither is true — `addon.gradle.kts` reads `project.hasProperty("gameTest")`/task names and deliberately does **not** instrument the game run | ✅ **Fixed (batch 4)** — header rewritten | Medium (misleading docs) |
 | ARCH-12 | `gameTestServer` is an empty `DefaultTask` whose only content is a conditional `dependsOn(runServer)`; `check` compiles the game-test source set but never runs it | ✅ **Fixed (batch 4)** — timeout, `gameTestVerify`, artifact staging | Medium |
-| ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | Medium |
+| ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | ✅ **Fixed (batch 8)** — `jdk: openjdk17` + `publishToMavenLocal`, pinned by a test | Medium |
 | ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | Medium |
-| ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | Low |
+| ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | ✅ **Fixed (batch 8)** — `requiredMods: ["iChunUtil"]`, `useDependencyInformation: true` (project ids remain empty) | Low |
 | ARCH-16 | `ModVersionChecker` hardcodes `"4.0.1"` while the jar version comes from `Tags.VERSION` | Low |
 
 ---

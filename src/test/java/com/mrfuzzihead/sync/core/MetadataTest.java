@@ -9,6 +9,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import org.junit.Test;
 
@@ -64,6 +67,43 @@ public class MetadataTest {
         assertTrue("mcmod.info has no 'authorList' field", entry.has("authorList"));
         JsonArray authors = entry.getAsJsonArray("authorList");
         assertTrue("mcmod.info authorList is empty", authors.size() > 0);
+    }
+
+    @Test
+    public void mcmodInfoDeclaresTheRequiredMod() {
+        JsonObject entry = modEntry();
+
+        assertTrue("mcmod.info has no 'requiredMods' field", entry.has("requiredMods"));
+        JsonArray requiredMods = entry.getAsJsonArray("requiredMods");
+        boolean declaresIchunUtil = false;
+        for (int i = 0; i < requiredMods.size(); i++) {
+            if ("iChunUtil".equals(
+                requiredMods.get(i)
+                    .getAsString())) {
+                declaresIchunUtil = true;
+            }
+        }
+        assertTrue("mcmod.info requiredMods must name iChunUtil", declaresIchunUtil);
+
+        assertTrue("mcmod.info has no 'useDependencyInformation' field", entry.has("useDependencyInformation"));
+        assertTrue(
+            "useDependencyInformation must be true or FML ignores requiredMods",
+            entry.get("useDependencyInformation")
+                .getAsBoolean());
+    }
+
+    @Test
+    public void jitpackPublishesToMavenLocal() throws IOException {
+        Path jitpack = Paths.get("jitpack.yml");
+
+        assertTrue(
+            "Missing " + jitpack.toAbsolutePath()
+                + " - this test expects the Gradle test working directory to be the project root",
+            Files.isRegularFile(jitpack));
+        String config = new String(Files.readAllBytes(jitpack), StandardCharsets.UTF_8);
+
+        assertTrue("jitpack.yml must publish artifacts: " + config, config.contains("publishToMavenLocal"));
+        assertTrue("jitpack.yml must pin a JDK: " + config, config.contains("jdk:"));
     }
 
     private static String stringField(JsonObject entry, String name) {

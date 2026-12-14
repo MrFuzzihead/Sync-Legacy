@@ -1,5 +1,6 @@
 package com.mrfuzzihead.sync.core;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
@@ -9,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -199,6 +201,76 @@ public class CommonProxyTest {
                 new Class[] { PacketSyncRequest.class, PacketZoomCamera.class, PacketPlayerDeath.class,
                     PacketUpdatePlayerOnZoomFinish.class, PacketPlayerEnterStorage.class, PacketShellDeath.class,
                     PacketSession.class, PacketClearShellList.class, PacketShellState.class, PacketNBT.class }));
+    }
+
+    /**
+     * ARCH-7: the packet discriminator id on the wire is the index of the class in the array passed to
+     * {@code ChannelHandler.getChannelHandlers}. This pins the exact order so that reordering or inserting a packet
+     * fails the build instead of silently renumbering the protocol for existing clients and worlds.
+     */
+    @Test
+    public void packetDiscriminatorOrderIsFrozen() {
+        List<Class<?>[]> captured = new ArrayList<>();
+        channelHandler.when(() -> ChannelHandler.getChannelHandlers(any(String.class), any(Class[].class)))
+            .thenAnswer(invocation -> {
+                // A varargs parameter arrives as separate arguments; the raw array is what encodes the ids.
+                captured.add((Class<?>[]) invocation.getRawArguments()[1]);
+                return channels;
+            });
+
+        initMod();
+
+        assertEquals(1, captured.size());
+        assertArrayEquals(
+            "packet ids are array positions; append new packets, never insert or reorder",
+            new Class[] { PacketSyncRequest.class, PacketZoomCamera.class, PacketPlayerDeath.class,
+                PacketUpdatePlayerOnZoomFinish.class, PacketPlayerEnterStorage.class, PacketShellDeath.class,
+                PacketSession.class, PacketClearShellList.class, PacketShellState.class, PacketNBT.class },
+            captured.get(0));
+    }
+
+    @Test
+    public void networkChannelNameIsFrozen() {
+        List<String> names = new ArrayList<>();
+        channelHandler.when(() -> ChannelHandler.getChannelHandlers(any(String.class), any(Class[].class)))
+            .thenAnswer(invocation -> {
+                names.add(invocation.getArgument(0));
+                return channels;
+            });
+
+        initMod();
+
+        assertEquals(1, names.size());
+        assertEquals("Sync", names.get(0));
+        assertEquals("Sync", CommonProxy.NETWORK_CHANNEL);
+    }
+
+    /**
+     * ARCH-8: renaming any of these values orphans existing worlds and breaks Forge's registry lookups.
+     */
+    @Test
+    public void registryNamesAreFrozen() {
+        assertEquals("Sync_ShellConstructor", CommonProxy.BLOCK_NAME);
+        assertEquals("Sync_BlockPlacer", CommonProxy.ITEM_BLOCK_PLACER);
+        assertEquals("Sync_ItemPlaceholder", CommonProxy.ITEM_PLACEHOLDER);
+        assertEquals("Sync_TEShellConstructor", CommonProxy.TE_SHELL_CONSTRUCTOR);
+        assertEquals("Sync_TEShellStorage", CommonProxy.TE_SHELL_STORAGE);
+        assertEquals("Sync_TETreadmill", CommonProxy.TE_TREADMILL);
+        assertEquals("Sync", CommonProxy.NETWORK_CHANNEL);
+    }
+
+    @Test
+    public void registrationUsesTheConstants() {
+        initMod();
+
+        gameRegistry.verify(() -> GameRegistry.registerBlock(Sync.blockDualVertical, CommonProxy.BLOCK_NAME));
+        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemBlockPlacer, CommonProxy.ITEM_BLOCK_PLACER));
+        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemPlaceholder, CommonProxy.ITEM_PLACEHOLDER));
+        gameRegistry.verify(
+            () -> GameRegistry.registerTileEntity(TileEntityShellConstructor.class, CommonProxy.TE_SHELL_CONSTRUCTOR));
+        gameRegistry
+            .verify(() -> GameRegistry.registerTileEntity(TileEntityShellStorage.class, CommonProxy.TE_SHELL_STORAGE));
+        gameRegistry.verify(() -> GameRegistry.registerTileEntity(TileEntityTreadmill.class, CommonProxy.TE_TREADMILL));
     }
 
     @Test

@@ -75,6 +75,16 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
 
     private long cachedNeighbourTick = Long.MIN_VALUE;
 
+    /**
+     * Preview of the five equipment slots built from {@link #playerNBT}. A login sends one shell-state packet per
+     * shell, so rebuilding the preview by deserialising the whole inventory for every packet is the dominant cost.
+     * The cache is keyed by tag identity, so any call that replaces or edits the stored tag must invalidate it.
+     */
+    private NBTTagList cachedShowableEquipTags;
+
+    /** The exact {@link #playerNBT} instance {@link #cachedShowableEquipTags} was built from. */
+    private NBTTagCompound cachedShowableEquipSource;
+
     public TileEntityDualVertical() {
         this.face = 0;
         this.playerName = "";
@@ -305,6 +315,9 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
                 "EnderItems",
                 player.getInventoryEnderChest()
                     .saveInventoryToNBT());
+            // The snapshot above edits the stored tag in place, so a preview cached from the previous contents is
+            // stale and must be rebuilt on the next shell-state packet.
+            this.invalidateShowableEquipTags();
             player.readFromNBT(this.getPlayerNBT());
             if (healthReduction > 0) {
                 double curMaxHealth = player.getEntityAttribute(SharedMonsterAttributes.maxHealth)
@@ -561,6 +574,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         this.name = tag.getString("name");
         this.playerNBT = tag.getCompoundTag("playerNBT");
         this.rfIntake = tag.getInteger("rfIntake");
+        this.invalidateShowableEquipTags();
         this.resync = true;
     }
 
@@ -581,10 +595,30 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
             buffer.writeBoolean(this.isHomeUnit);
             if (!isConstructor) {
                 NBTTagCompound invTag = new NBTTagCompound();
-                invTag.setTag("Inventory", generateShowableEquipTags(this.playerNBT));
+                invTag.setTag("Inventory", this.getShowableEquipTags());
                 ByteBufUtils.writeTag(buffer, invTag);
             }
         }
+    }
+
+    /**
+     * Returns the preview of the five equipment slots for the current stored player tag, rebuilding it only when the
+     * tag instance changed or the cache was invalidated after an in-place edit.
+     */
+    public NBTTagList getShowableEquipTags() {
+        NBTTagCompound source = this.getPlayerNBT();
+        if (this.cachedShowableEquipTags == null || this.cachedShowableEquipSource != source) {
+            this.cachedShowableEquipTags = generateShowableEquipTags(source);
+            this.cachedShowableEquipSource = source;
+        }
+
+        return this.cachedShowableEquipTags;
+    }
+
+    /** Drops the cached equipment preview, so the next request rebuilds it from the current player tag. */
+    public void invalidateShowableEquipTags() {
+        this.cachedShowableEquipTags = null;
+        this.cachedShowableEquipSource = null;
     }
 
     public static NBTTagList generateShowableEquipTags(NBTTagCompound tag) {
@@ -646,6 +680,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
     public void reset() {
         this.setPlayerName("");
         this.setPlayerNBT(new NBTTagCompound());
+        this.invalidateShowableEquipTags();
         this.resyncOrigin = null;
     }
 
@@ -663,6 +698,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         }
 
         this.playerNBT = tagCompound;
+        this.invalidateShowableEquipTags();
     }
 
     public void setName(String name) {

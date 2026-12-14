@@ -5,13 +5,17 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -32,12 +36,14 @@ import net.minecraftforge.common.util.ForgeDirection;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.InOrder;
 
 import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
+import cofh.api.energy.IEnergyHandler;
 import ichun.common.core.config.Config;
 
 /**
@@ -54,11 +60,14 @@ public class TileEntityTreadmillTest {
 
     private HashMap<Class<? extends EntityLiving>, Integer> previousTreadmillEntityMap;
 
+    private boolean previousCoFHCore;
+
     private World world;
 
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
+        this.previousCoFHCore = Sync.hasCoFHCore;
         this.previousTreadmillEntityMap = new HashMap<Class<? extends EntityLiving>, Integer>(
             Sync.treadmillEntityHashMap);
         this.config = mock(Config.class);
@@ -72,6 +81,7 @@ public class TileEntityTreadmillTest {
 
     @After
     public void tearDown() {
+        Sync.hasCoFHCore = this.previousCoFHCore;
         Sync.config = this.previousConfig;
         Sync.treadmillEntityHashMap.clear();
         if (this.previousTreadmillEntityMap != null) {
@@ -609,6 +619,71 @@ public class TileEntityTreadmillTest {
 
         assertNull("tick 6 scans immediately but the stub returns no entity", treadmill.latchedEnt);
         verify(this.world, times(3)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+    }
+
+    @Test
+    public void rfDistributionPushesToConnectableNeighbours() {
+        Sync.hasCoFHCore = true;
+        when(this.config.getInt("ratioRF")).thenReturn(1);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
+
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+
+        TileEntity acceptorTile = mock(TileEntity.class, withSettings().extraInterfaces(IEnergyHandler.class));
+        IEnergyHandler acceptor = (IEnergyHandler) acceptorTile;
+        when(acceptor.canConnectEnergy(ForgeDirection.SOUTH)).thenReturn(true);
+        when(acceptor.receiveEnergy(ForgeDirection.SOUTH, 4, true)).thenReturn(4);
+        when(this.world.getTileEntity(10, 64, 9)).thenReturn(acceptorTile);
+
+        TileEntity refuserTile = mock(TileEntity.class, withSettings().extraInterfaces(IEnergyHandler.class));
+        IEnergyHandler refuser = (IEnergyHandler) refuserTile;
+        when(refuser.canConnectEnergy(ForgeDirection.WEST)).thenReturn(false);
+        when(this.world.getTileEntity(11, 64, 10)).thenReturn(refuserTile);
+
+        sendRfEnergyToNearbyDevices(treadmill);
+
+        InOrder order = inOrder(acceptor);
+        order.verify(acceptor)
+            .receiveEnergy(ForgeDirection.SOUTH, 4, true);
+        order.verify(acceptor)
+            .receiveEnergy(ForgeDirection.SOUTH, 4, false);
+        verify(refuser, never()).receiveEnergy(any(ForgeDirection.class), anyInt(), anyBoolean());
+    }
+
+    @Test
+    public void rfDistributionSkipsTheHandlerAbove() {
+        Sync.hasCoFHCore = true;
+        when(this.config.getInt("ratioRF")).thenReturn(1);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
+
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+
+        TileEntity aboveTile = mock(TileEntity.class, withSettings().extraInterfaces(IEnergyHandler.class));
+        IEnergyHandler above = (IEnergyHandler) aboveTile;
+        when(above.canConnectEnergy(any(ForgeDirection.class))).thenReturn(true);
+        when(above.receiveEnergy(any(ForgeDirection.class), anyInt(), anyBoolean())).thenReturn(4);
+        when(this.world.getTileEntity(10, 65, 10)).thenReturn(aboveTile);
+
+        sendRfEnergyToNearbyDevices(treadmill);
+
+        verify(this.world, never()).getTileEntity(10, 65, 10);
+        verify(above, never()).canConnectEnergy(any(ForgeDirection.class));
+        verify(above, never()).receiveEnergy(any(ForgeDirection.class), anyInt(), anyBoolean());
+    }
+
+    /**
+     * The distributor is package-private in the production package, so the test calls it reflectively.
+     */
+    private static void sendRfEnergyToNearbyDevices(TileEntityTreadmill treadmill) {
+        try {
+            Method method = TileEntityTreadmill.class.getDeclaredMethod("sendRFEnergyToNearbyDevices");
+            method.setAccessible(true);
+            method.invoke(treadmill);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to invoke sendRFEnergyToNearbyDevices", e);
+        }
     }
 
     @Test

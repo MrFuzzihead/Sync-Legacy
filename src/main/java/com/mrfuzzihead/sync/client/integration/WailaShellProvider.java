@@ -1,4 +1,4 @@
-package com.mrfuzzihead.sync.client;
+package com.mrfuzzihead.sync.client.integration;
 
 import java.text.DecimalFormat;
 import java.util.List;
@@ -16,12 +16,24 @@ import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
+import cpw.mods.fml.common.Optional;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
 import mcp.mobius.waila.api.IWailaDataProvider;
 import mcp.mobius.waila.api.IWailaRegistrar;
 
-public class HUDHandlerSync implements IWailaDataProvider {
+/**
+ * WAILA body provider for the shell blocks and the treadmill. Registered by name through the Waila IMC payload built
+ * from this class's name, so a rename must update {@code Sync.WAILA_REGISTER_PAYLOAD}; the metadata test fails if it
+ * does not resolve.
+ */
+@Optional.Interface(iface = "mcp.mobius.waila.api.IWailaDataProvider", modid = "Waila")
+public class WailaShellProvider implements IWailaDataProvider {
+
+    /**
+     * WAILA bodies render on the client thread only, so one formatter instance is safe and avoids per-frame garbage.
+     */
+    private static final DecimalFormat POWER_FORMAT = new DecimalFormat("##.##");
 
     public ItemStack getWailaStack(IWailaDataAccessor accessor, IWailaConfigHandler config) {
         return null;
@@ -79,10 +91,9 @@ public class HUDHandlerSync implements IWailaDataProvider {
             }
 
             if (config.getConfig("sync.showpower.output")) {
-                DecimalFormat decimalFormat = new DecimalFormat("##.##");
                 currenttip.add(
                     StatCollector.translateToLocal("sync.waila.powerout") + ": "
-                        + decimalFormat.format(tileEntityTreadmill.powerOutput())
+                        + POWER_FORMAT.format(tileEntityTreadmill.powerOutput())
                         + "PW");
             }
         }
@@ -101,7 +112,7 @@ public class HUDHandlerSync implements IWailaDataProvider {
     }
 
     public static void callbackRegister(IWailaRegistrar registrar) {
-        registrar.registerBodyProvider(new HUDHandlerSync(), BlockDualVertical.class);
+        registrar.registerBodyProvider(new WailaShellProvider(), BlockDualVertical.class);
         registrar.addConfig("Sync", "sync.showowner", StatCollector.translateToLocal("sync.waila.showowner"));
         registrar.addConfig("Sync", "sync.showprogress", StatCollector.translateToLocal("sync.waila.showprogress"));
         registrar.addConfig("Sync", "sync.showentity", StatCollector.translateToLocal("sync.waila.showentity"));
