@@ -50,6 +50,15 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
         }
 
         super.updateEntity();
+        // A decorative unit that owns nobody has nothing to settle, power or register, so skip the whole section.
+        // This keeps two redstone scans and two power scans per tick off every unowned shell.
+        if (this.playerName.isEmpty() && !this.occupied
+            && !this.syncing
+            && !this.vacating
+            && this.playerNBT.hasNoTags()) {
+            return;
+        }
+
         if (!this.top && this.occupied && !this.worldObj.isRemote && !this.syncing) {
             EntityPlayer player = this.worldObj.getPlayerEntityByName(this.playerName);
             if (player != null) {

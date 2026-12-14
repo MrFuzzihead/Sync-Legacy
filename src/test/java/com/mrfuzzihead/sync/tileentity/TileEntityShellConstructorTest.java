@@ -3,8 +3,12 @@ package com.mrfuzzihead.sync.tileentity;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
@@ -272,6 +276,32 @@ public class TileEntityShellConstructorTest {
         tile.updateEntity();
 
         assertEquals(0.0F, tile.constructionProgress, 0.0F);
+    }
+
+    @Test
+    public void aCompletedConstructorStopsNotifyingNeighbours() {
+        when(this.world.getWorldTime()).thenReturn(40L);
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        ShellHandler.addShell("Alice", tile, false);
+        tile.constructionProgress = 100.0F;
+
+        tile.updateEntity();
+
+        verify(this.world, never()).func_147453_f(anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    public void anUnfinishedConstructorStillNotifiesNeighbours() {
+        when(this.world.getWorldTime()).thenReturn(40L);
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        ShellHandler.addShell("Alice", tile, false);
+        tile.constructionProgress = 50.0F;
+
+        tile.updateEntity();
+
+        verify(this.world, times(1)).func_147453_f(0, 64, 0, null);
     }
 
     @Test

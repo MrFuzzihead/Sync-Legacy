@@ -2,6 +2,7 @@ package com.mrfuzzihead.sync.packet;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -329,11 +330,79 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         assertEquals(PLAYER_NAME, death.playerName);
         assertFalse(death.doDeathAnim);
 
-        assertSame(previewTag, event.prevPlayerTag);
+        // The event now fires before any mutation, so it carries copies of the shell tags.
+        assertNotSame(previewTag, event.prevPlayerTag);
+        assertEquals(1, event.prevPlayerTag.getInteger("Preview"));
+        assertSame(target, event.getShell());
         assertEquals(4, event.x);
         assertEquals(5, event.y);
         assertEquals(6, event.z);
         assertSame(player, event.entityPlayer);
+    }
+
+    @Test
+    public void canceledSyncStartEventAbortsBeforeAnyStateChange() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        when(eventBus.post(any())).thenReturn(true);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        assertFalse(origin.occupied);
+        assertFalse(origin.syncing);
+        assertEquals(0, origin.occupationTime);
+        assertEquals(0, origin.canSavePlayer);
+        assertEquals(0, target.resyncPlayer);
+        assertNull(target.resyncOrigin);
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+
+        verify(origin, Mockito.never()).setPlayerName(anyString());
+        verify(origin, Mockito.never()).setPlayerNBT(any(NBTTagCompound.class));
+        verify(player, Mockito.never()).extinguish();
+        verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
+
+        verifyShellRefresh(player);
+    }
+
+    @Test
+    public void theEventIsPostedBeforeTheTargetIsMutated() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        List<SyncStartEvent> posted = new ArrayList<>();
+        Mockito.doAnswer(invocation -> {
+            posted.add(invocation.getArgument(0, SyncStartEvent.class));
+            assertFalse("origin must not be occupied at post time", origin.occupied);
+            assertEquals(0, target.resyncPlayer);
+            assertEquals(0, origin.canSavePlayer);
+            assertTrue(ShellHandler.syncInProgress.isEmpty());
+            return false;
+        })
+            .when(eventBus)
+            .post(any());
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        assertEquals(1, posted.size());
+        SyncStartEvent event = posted.get(0);
+        assertSame(target, event.getShell());
+        assertSame(player, event.entityPlayer);
+
+        // The transfer still completes once the event is not canceled.
+        assertEquals(TileEntityDualVertical.RESYNC_START, target.resyncPlayer);
+        assertTrue(origin.occupied);
+        assertSame(target, ShellHandler.syncInProgress.get(PLAYER_NAME));
     }
 
     @Test

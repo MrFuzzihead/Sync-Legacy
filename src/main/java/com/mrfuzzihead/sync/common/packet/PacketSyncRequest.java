@@ -149,6 +149,20 @@ public class PacketSyncRequest extends AbstractPacket {
                         }
                     }
 
+                    // Every validation gate has passed; nothing has been mutated yet, so a listener may still cancel.
+                    if (MinecraftForge.EVENT_BUS.post(
+                        new SyncStartEvent(
+                            player,
+                            targetShell,
+                            originShell.getPlayerNBT(),
+                            targetShell.getPlayerNBT(),
+                            targetShell.xCoord,
+                            targetShell.yCoord,
+                            targetShell.zCoord))) {
+                        refreshShellList(player);
+                        return;
+                    }
+
                     if (originShell instanceof TileEntityShellStorage) {
                         TileEntityShellStorage ss = (TileEntityShellStorage) originShell;
                         ss.setPlayerName(player.getCommandSenderName());
@@ -181,14 +195,6 @@ public class PacketSyncRequest extends AbstractPacket {
                     originShell.canSavePlayer = -1;
                     targetShell.resyncOrigin = originShell;
                     ShellHandler.syncInProgress.put(player.getCommandSenderName(), targetShell);
-                    MinecraftForge.EVENT_BUS.post(
-                        new SyncStartEvent(
-                            player,
-                            originShell.getPlayerNBT(),
-                            targetShell.getPlayerNBT(),
-                            targetShell.xCoord,
-                            targetShell.yCoord,
-                            targetShell.zCoord));
                     PacketHandler.sendToAll(Sync.channels, new PacketPlayerDeath(player.getCommandSenderName(), false));
                     valid = true;
                 }

@@ -70,14 +70,15 @@ public class TileEntityDualVerticalPowerTest {
 
     private Config previousConfig;
 
-    private HashMap<Class, Integer> previousTreadmillEntityMap;
+    private java.util.Map<Class<? extends net.minecraft.entity.EntityLiving>, Integer> previousTreadmillEntityMap;
 
     private World world;
 
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
-        this.previousTreadmillEntityMap = new HashMap<Class, Integer>(Sync.treadmillEntityHashMap);
+        this.previousTreadmillEntityMap = new java.util.HashMap<Class<? extends net.minecraft.entity.EntityLiving>, Integer>(
+            Sync.treadmillEntityHashMap);
         Sync.config = mock(Config.class);
         Sync.treadmillEntityHashMap.clear();
         Sync.treadmillEntityHashMap.put(EntityPig.class, 2);

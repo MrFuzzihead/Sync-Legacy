@@ -20,6 +20,7 @@ import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
 
 import cofh.api.energy.IEnergyHandler;
@@ -423,7 +424,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
         } else {
             float power = 0.0F;
             if (this.latchedEnt != null) {
-                Integer registeredPower = Sync.treadmillEntityHashMap.get(this.latchedEnt.getClass());
+                Integer registeredPower = SyncAPI.powerFor(this.latchedEnt.getClass());
                 if (registeredPower == null) {
                     return 0.0F;
                 }
@@ -494,7 +495,8 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
     }
 
     public static boolean isEntityValidForTreadmill(Entity entity) {
-        return Sync.treadmillEntityHashMap.containsKey(entity.getClass()) && !((EntityLiving) entity).isChild()
+        return entity instanceof EntityLiving && SyncAPI.isRegistered(entity.getClass())
+            && !((EntityLiving) entity).isChild()
             && (!(entity instanceof EntityTameable) || !((EntityTameable) entity).isSitting());
     }
 

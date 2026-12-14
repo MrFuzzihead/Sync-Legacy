@@ -20,6 +20,7 @@ import java.util.Random;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityPig;
+import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
@@ -32,6 +33,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
@@ -50,14 +52,15 @@ public class TileEntityTreadmillTest {
 
     private Config config;
 
-    private HashMap<Class, Integer> previousTreadmillEntityMap;
+    private HashMap<Class<? extends EntityLiving>, Integer> previousTreadmillEntityMap;
 
     private World world;
 
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
-        this.previousTreadmillEntityMap = new HashMap<Class, Integer>(Sync.treadmillEntityHashMap);
+        this.previousTreadmillEntityMap = new HashMap<Class<? extends EntityLiving>, Integer>(
+            Sync.treadmillEntityHashMap);
         this.config = mock(Config.class);
         when(this.config.getInt("ratioRF")).thenReturn(100);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
@@ -606,5 +609,20 @@ public class TileEntityTreadmillTest {
 
         assertNull("tick 6 scans immediately but the stub returns no entity", treadmill.latchedEnt);
         verify(this.world, times(3)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+    }
+
+    @Test
+    public void aSubclassOfARegisteredEntityLatchesAndGeneratesPower() {
+        assertTrue(SyncAPI.registerTreadmillEntity(EntityTameable.class, 6));
+
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityWolf wolf = new EntityWolf(null);
+        wolf.setPosition(10.5, 64.175, 11.0);
+        treadmill.latchedEnt = wolf;
+        treadmill.latchedHealth = wolf.getHealth();
+
+        assertTrue(TileEntityTreadmill.isEntityValidForTreadmill(wolf));
+        assertTrue(treadmill.powerOutput() > 0.0F);
+        assertEquals(6.0F, treadmill.powerOutput(), 0.0001F);
     }
 }

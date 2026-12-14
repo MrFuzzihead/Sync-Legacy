@@ -425,6 +425,31 @@ public class BlockDualVertical extends BlockContainer {
             TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
             if (!dualVertical.top && !world.getBlock(x, y - 1, z)
                 .isOpaqueCube()) {
+                if (!world.isRemote && Sync.itemBlockPlacer != null) {
+                    float f = 0.5F;
+                    double d = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    double d1 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    double d2 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    EntityItem entityitem = new EntityItem(
+                        world,
+                        x + d,
+                        y + d1,
+                        z + d2,
+                        new ItemStack(
+                            Sync.itemBlockPlacer,
+                            1,
+                            dualVertical instanceof TileEntityShellConstructor ? META_SHELL_CONSTRUCTOR
+                                : META_SHELL_STORAGE));
+                    entityitem.delayBeforeCanPickup = 10;
+                    world.spawnEntityInWorld(entityitem);
+                }
+
+                TileEntity tileEntityAbove = world.getTileEntity(x, y + 1, z);
+                if (tileEntityAbove instanceof TileEntityDualVertical
+                    && tileEntityAbove.getClass() == dualVertical.getClass()) {
+                    world.setBlockToAir(x, y + 1, z);
+                }
+
                 world.setBlockToAir(x, y, z);
             }
         }
@@ -444,6 +469,14 @@ public class BlockDualVertical extends BlockContainer {
                 if (tileEntityPair instanceof TileEntityDualVertical) {
                     TileEntityDualVertical dualVerticalPair = (TileEntityDualVertical) tileEntityPair;
                     if (dualVerticalPair.pair == dualVertical) {
+                        world.playAuxSFX(
+                            2001,
+                            x,
+                            y + (dualVertical.top ? -1 : 1),
+                            z,
+                            Block.getIdFromBlock(Sync.blockDualVertical));
+                        world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+                    } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
                         world.playAuxSFX(
                             2001,
                             x,
@@ -500,6 +533,14 @@ public class BlockDualVertical extends BlockContainer {
             if (tileEntityPair instanceof TileEntityDualVertical) {
                 TileEntityDualVertical dualVerticalPair = (TileEntityDualVertical) tileEntityPair;
                 if (dualVerticalPair.pair == dualVertical) {
+                    world.playAuxSFX(
+                        2001,
+                        x,
+                        y + (dualVertical.top ? -1 : 1),
+                        z,
+                        Block.getIdFromBlock(Sync.blockDualVertical));
+                    world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+                } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
                     world.playAuxSFX(
                         2001,
                         x,

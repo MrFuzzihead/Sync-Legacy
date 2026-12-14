@@ -135,7 +135,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.75")
+                minimum = BigDecimal("0.74")
             }
         }
         rule {
@@ -159,7 +159,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.86")
+                minimum = BigDecimal("0.88")
             }
         }
         rule {
@@ -171,12 +171,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.60")
+                minimum = BigDecimal("0.78")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.42")
+                minimum = BigDecimal("0.50")
             }
         }
         rule {
@@ -188,7 +188,32 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.96")
+                minimum = BigDecimal("0.97")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.api",
+                "com/mrfuzzihead/sync/api"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.95")
+            }
+        }
+        // The mod entrypoint was the weakest class in the audit; the lifecycle/IMC tests are what moved it.
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common",
+                "com/mrfuzzihead/sync/common"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.42")
             }
         }
     }

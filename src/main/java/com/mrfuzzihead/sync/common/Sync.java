@@ -27,6 +27,7 @@ import org.apache.logging.log4j.Logger;
 
 import com.google.common.collect.UnmodifiableIterator;
 import com.mrfuzzihead.sync.Tags;
+import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
@@ -91,7 +92,7 @@ public class Sync implements IConfigUser {
     public static Item itemPlaceholder;
     public static boolean hasMorphMod;
     public static boolean hasCoFHCore;
-    public static final HashMap<Class, Integer> treadmillEntityHashMap = new HashMap<>();
+    public static final HashMap<Class<? extends EntityLiving>, Integer> treadmillEntityHashMap = new HashMap<>();
 
     public boolean onConfigChange(Config cfg, Property prop) {
         return true;
@@ -192,7 +193,7 @@ public class Sync implements IConfigUser {
             true,
             false,
             2,
-            0,
+            1,
             Integer.MAX_VALUE);
         if (FMLCommonHandler.instance()
             .getEffectiveSide() == Side.CLIENT) {
@@ -243,14 +244,23 @@ public class Sync implements IConfigUser {
 
     @EventHandler
     public void serverStarted(FMLServerStartedEvent event) {
-        config.resetSession();
-        config.updateSession(
-            "hardMode",
-            config.getSessionInt("hardcoreMode") != 1
-                && (config.getSessionInt("hardcoreMode") != 2 || !DimensionManager.getWorld(0)
-                    .getWorldInfo()
-                    .isHardcoreModeEnabled()) ? 0 : 1);
+        applySessionHardMode(config);
         mapHardmodeRecipe();
+    }
+
+    /**
+     * Resets the session and writes the resolved hardcore recipe mode. Extracted so the client/server mode mapping can
+     * be tested without the vanilla recipe registry, which cannot initialize in a plain JVM.
+     */
+    static void applySessionHardMode(Config cfg) {
+        cfg.resetSession();
+
+        int configured = cfg.getSessionInt("hardcoreMode");
+        // The world lookup is intentionally lazy: modes 0 and 1 never touch it.
+        int hardMode = configured != 1 && (configured != 2 || !DimensionManager.getWorld(0)
+            .getWorldInfo()
+            .isHardcoreModeEnabled()) ? 0 : 1;
+        cfg.updateSession("hardMode", hardMode);
     }
 
     @EventHandler
@@ -326,7 +336,7 @@ public class Sync implements IConfigUser {
             return false;
         }
 
-        Class entityClass;
+        Class<?> entityClass;
         try {
             entityClass = Class.forName(trimmedClassName);
         } catch (ClassNotFoundException e) {
@@ -348,8 +358,9 @@ public class Sync implements IConfigUser {
             return false;
         }
 
-        treadmillEntityHashMap.put(entityClass, entityPower);
-        return true;
+        @SuppressWarnings("unchecked")
+        Class<? extends EntityLiving> livingClass = (Class<? extends EntityLiving>) entityClass;
+        return SyncAPI.registerTreadmillEntity(livingClass, entityPower);
     }
 
     public static void mapHardmodeRecipe() {

@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 6: **77.8 % line / 61.0 % branch**, 407 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 7: **80.4 % line / 63.2 % branch**, 436 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -74,6 +74,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
 | 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue ✅ | ✅ complete | `spotlessCheck`, `check` (407 tests), `gameTestServer` (79/79) | 77.8 % line / 61.0 % branch |
+| 7 | BUG-12/13/14, PERF-9/10, ARCH-3/4/5, FEAT-2/5, Sync lifecycle coverage | ✅ complete | `spotlessCheck`, `check` (436 tests), `gameTestServer` (79/79) | 80.4 % line / 63.2 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -263,6 +264,24 @@ only when the baseline is green, and exits the JVM after the runner finishes. Th
 The harness run now takes about 5 seconds of simulated time on top of the synchronous checks; `gameTestVerify` reads
 only the current run's `latest.log` / `*-latest.log` and required `SYNC_GAMETEST_OK` in 79/79 checks.
 
+#### Batch 7 — bugs, server hot paths, API, admin tooling, coverage ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| BUG-13 | `onNeighborBlockChange`'s floor-removal path now drops one placer (correct metadata, 10-tick pickup delay) and clears the orphaned top half. | `removingTheFloorDropsOnePlacer`, `removingTheFloorClearsAnOrphanedTopHalf` |
+| BUG-14 | `removedByPlayer`/`breakBlock` clear a same-class partner whose `pair` link is stale or missing (2001 effect + `setBlockToAir`), so an orphan cannot linger. | `breakingWithAStalePartnerLinkClearsThePartner`, `...breakBlockWithAStalePartnerLink...` |
+| BUG-12 | The `ratioRF` property minimum is 1 (the use site was already clamped). | existing `rfPerTick*` tests |
+| PERF-9 | An unowned, unoccupied, non-syncing storage with an empty NBT returns after the top-half mirror, skipping two redstone scans, two power scans and the registration block. | `anEmptyStorageDoesNotPollPower`, `aNamedStorageStillPollsPower` |
+| PERF-10 | The 40-tick neighbour notification is gated on `constructionProgress < requirement`; completed shells stop firing six callbacks every two seconds. | `aCompletedConstructorStopsNotifyingNeighbours`, `anUnfinishedConstructorStillNotifiesNeighbours` |
+| ARCH-3 | `SyncStartEvent` is `@Cancelable`, carries the target shell/dimension, stores defensive copies and is posted **before** any mutation; a canceled event refreshes the shell list and returns. | 4 tests incl. `canceledSyncStartEventAbortsBeforeAnyStateChange` |
+| ARCH-4 / ARCH-5 | New `api/SyncAPI` (`registerTreadmillEntity`, `powerFor`, `isRegistered`, `registry`); the map is typed and `powerFor` walks superclasses, so registering `EntityTameable` covers wolves and ocelots. The string IMC is a thin adapter. | `typedApiRegistersAndResolvesSubclasses`, treadmill subclass test, read-only registry test |
+| FEAT-2 / FEAT-5 | `/sync list <player>` prints one diagnostic line per shell (coordinates, dim, type, home, progress, `resyncPlayer`, `canSavePlayer`, `syncing`/`occupied`, chunk ticket); `/sync reset <player>` aborts and unregisters every shell of a player, offline-safe. Permission level 4, translated usage, argument routing fixed. | 7 command tests |
+| Coverage | New `SyncLifecycleTest`; `common/Sync` 22 % → 47 % line. The first attempt absorbed a `LinkageError` from `CraftingManager`, which cannot initialize headless; replaced by a clean `applySessionHardMode(Config)` seam. | `check` floors: global 0.78/0.61, block 0.78/0.50, core 0.88, api 0.95, Sync 0.42 |
+
+**Corrections found while wiring batch 7:** `SyncStartEvent` cannot read `worldObj` directly (protected), the packet
+test asserted `syncing` on a base tile entity that has no such field, and the typed treadmill map broke a test fixture
+that stored it as `Map<Class, Integer>`.
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
@@ -295,9 +314,9 @@ Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior 
 | BUG-9 | Medium | ✅ **Fixed (batch 1)** — write side now matches the read side for constructors | `TileEntityDualVertical.java:382-384` vs `PacketShellState.java:58-60` |
 | BUG-10 | Medium | ✅ **Fixed (batch 1)** — `@Instance("sync")` matches the modid | `common/Sync.java:68` |
 | BUG-11 | Low | ✅ **Fixed (batch 2)** — step is clamped and the signal is capped at 15 | `BlockDualVertical.java:637-648` |
-| BUG-12 | Low | ✅ **Fixed (batch 2)** — `rfPerTick` returns 0 for a non-positive ratio | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
-| BUG-13 | Low | A shell placed on a non-opaque block is deleted without an item drop | `BlockDualVertical.java:413-421` |
-| BUG-14 | Low | `removedByPlayer`/`onNeighborBlockChange` assume the pair exists; a half without a pair leaks the block | `BlockDualVertical.java:413-435` |
+| BUG-12 | Low | ✅ **Fixed (batch 2, completed batch 7)** — `rfPerTick` returns 0 for a non-positive ratio; the `ratioRF` config minimum is now 1 | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
+| BUG-13 | Low | ✅ **Fixed (batch 7)** — the floor-removal path drops one placer and clears the orphaned top half | `BlockDualVertical.java:413-421` |
+| BUG-14 | Low | ✅ **Fixed (batch 7)** — a same-class partner with a stale link is cleared by `removedByPlayer`/`breakBlock` | `BlockDualVertical.java:413-435` |
 | BUG-15 | Low | `acceptableRemoteVersions = "[4.0.0,4.1.0)"` versus a git-hash build version may make FML reject identical dev builds | `common/Sync.java:65` |
 
 ### BUG-1 — a world save during a sync destroys the backup body ✅ **FIXED (batch 1)**
@@ -507,8 +526,8 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | ✅ **Fixed (batch 6, M1)** — slim tag; `playerNBT` only while syncing |
 | PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
 | PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | 50 shells ≈ 400 TE lookups + 2,000 item deserializations per login |
-| PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ~40 world lookups/tick per decorative unit |
-| PERF-10 | Constructors fire a 6-neighbour state notification every 2 s forever, including at 100 % | `TileEntityShellConstructor.java:56-62` | 6–12 neighbour callbacks per powered unit per 2 s |
+| PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ✅ **Fixed (batch 7)** — unowned units return before the power block |
+| PERF-10 | Constructors fire a 6-neighbour state notification every 2 s forever, including at 100 % | `TileEntityShellConstructor.java:56-62` | ✅ **Fixed (batch 7)** — notify only while progress is below the requirement |
 
 ### Client-side hot paths
 
@@ -632,9 +651,9 @@ So the entire modder-facing extension point, as documented, is a no-op. Every mo
 
 | ID | Finding | Severity | Effort |
 |---|---|---|---|
-| ARCH-3 | `SyncStartEvent` is not `@Cancelable`, is posted **after** the state is mutated, exposes live mutable NBT references, carries no dimension or tile entity, and has no javadoc | High | M |
-| ARCH-4 | The only programmatic API is the string IMC; no typed `registerTreadmillEntity`, no shell query, no "is player mid-sync" | Medium | S |
-| ARCH-5 | IMC payload validation: accepts negative power, non-`EntityLiving` classes, and exact-class matching only (a subclass of a registered animal is rejected) | Medium | S |
+| ARCH-3 | `SyncStartEvent` is not `@Cancelable`, is posted **after** the state is mutated, exposes live mutable NBT references, carries no dimension or tile entity, and has no javadoc | ✅ **Fixed (batch 7)** — cancelable, pre-mutation, copied tags, shell + dimension, javadoc | M |
+| ARCH-4 | The only programmatic API is the string IMC; no typed `registerTreadmillEntity`, no shell query, no "is player mid-sync" | ✅ **Fixed (batch 7)** — `SyncAPI.registerTreadmillEntity/powerFor/isRegistered/registry` | S |
+| ARCH-5 | IMC payload validation: accepts negative power, non-`EntityLiving` classes, and exact-class matching only (a subclass of a registered animal is rejected) | ✅ **Fixed (batch 1 + 7)** — validated IMC; superclass walk accepts registered base classes | S |
 
 For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`occupied`/`syncing`/`syncInProgress`, add `getShell()` and `getTargetDimension()`, and hand listeners `(NBTTagCompound) tag.copy()` so they cannot corrupt the shell's stored inventory.
 
@@ -677,10 +696,10 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | ID | Feature | Problem it solves | Effort |
 |---|---|---|---|
 | FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | "Where are my shells?" survives chunk unload, ticket loss and server restart; unblocks offline admin commands (ARCH-6) | L |
-| FEAT-2 | **Admin tooling**: `/sync list <player>`, `/sync reset <player>`, `/sync free` | Today `/sync clear` cannot fix a shell stuck mid-sync, cannot act on an offline player, and leaves the TE's `syncing`/`occupied` flags set (the only escape from SEC-3's limbo bug) | M |
+| FEAT-2 | **Admin tooling**: `/sync list <player>`, `/sync reset <player>`, `/sync free` | Today `/sync clear` cannot fix a shell stuck mid-sync, cannot act on an offline player, and leaves the TE's `syncing`/`occupied` flags set (the only escape from SEC-3's limbo bug) | ✅ **Built (batch 7)** — list and reset, perm 4, offline-safe | M |
 | FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | The three questions every pack dev asks: "can I ban shells from the Nether?", "can I turn pigs off?", "can my inventory come with me?" | M |
 | FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | The current extension point is a string IMC that is documented wrong (5.2), unvalidated (ARCH-5), and cannot express subclasses | S |
-| FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | S |
+| FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
 | FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | The tooltip shows owner/progress but not the state that matters when a player is stuck | S |

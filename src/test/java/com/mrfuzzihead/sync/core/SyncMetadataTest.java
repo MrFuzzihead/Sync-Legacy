@@ -3,6 +3,8 @@ package com.mrfuzzihead.sync.core;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.reflect.Field;
@@ -12,7 +14,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
+import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.passive.EntityChicken;
+import net.minecraft.entity.passive.EntityOcelot;
+import net.minecraft.entity.passive.EntityPig;
+import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
@@ -22,6 +28,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
 
 import cpw.mods.fml.common.Mod;
@@ -33,7 +40,7 @@ import cpw.mods.fml.common.Mod;
  */
 public class SyncMetadataTest {
 
-    private Map<Class, Integer> savedTreadmillEntities;
+    private Map<Class<? extends EntityLiving>, Integer> savedTreadmillEntities;
 
     @Before
     public void setUp() {
@@ -127,5 +134,36 @@ public class SyncMetadataTest {
     public void registerTreadmillEntityRejectsUnknownClassNames() {
         assertFalse(Sync.registerTreadmillEntity("no.such.Class", 4));
         assertEquals(savedTreadmillEntities, Sync.treadmillEntityHashMap);
+    }
+
+    @Test
+    public void typedApiRegistersAndResolvesSubclasses() {
+        assertTrue(SyncAPI.registerTreadmillEntity(EntityTameable.class, 3));
+
+        assertEquals(Integer.valueOf(3), SyncAPI.powerFor(EntityWolf.class));
+        assertEquals(Integer.valueOf(3), SyncAPI.powerFor(EntityOcelot.class));
+        assertEquals(Integer.valueOf(3), SyncAPI.powerFor(EntityTameable.class));
+        assertTrue(SyncAPI.isRegistered(EntityWolf.class));
+        assertFalse(SyncAPI.isRegistered(EntityChicken.class));
+        assertNull(SyncAPI.powerFor(EntityChicken.class));
+
+        assertFalse(SyncAPI.registerTreadmillEntity(livingClassOf(EntityPlayer.class), 4));
+        assertFalse(SyncAPI.registerTreadmillEntity(EntityWolf.class, -1));
+        assertFalse(SyncAPI.registerTreadmillEntity(null, 4));
+        assertFalse(Sync.registerTreadmillEntity("no.such.Class", 4));
+    }
+
+    @Test
+    public void registryViewIsReadOnly() {
+        assertThrows(
+            UnsupportedOperationException.class,
+            () -> SyncAPI.registry()
+                .put(EntityPig.class, 99));
+    }
+
+    /** Widens a class to the typed parameter so the player-rejection path can be exercised from a test. */
+    @SuppressWarnings("unchecked")
+    private static Class<? extends EntityLiving> livingClassOf(Class<?> clazz) {
+        return (Class<? extends EntityLiving>) clazz;
     }
 }

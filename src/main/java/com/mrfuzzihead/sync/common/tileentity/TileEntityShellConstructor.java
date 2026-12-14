@@ -53,7 +53,10 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
                 this.constructionProgress = Sync.config.getSessionInt("shellConstructionPowerRequirement");
             }
 
-            if (this.worldObj.getWorldTime() % 40L == 0L) {
+            // Only an unfinished unit needs the periodic neighbour notification; a completed shell would keep
+            // firing six neighbour callbacks every two seconds forever.
+            if (this.worldObj.getWorldTime() % 40L == 0L
+                && this.constructionProgress < Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
                 this.notifyBlockUpdate();
             }
         }

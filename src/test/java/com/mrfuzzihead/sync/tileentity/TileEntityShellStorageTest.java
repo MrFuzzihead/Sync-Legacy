@@ -7,6 +7,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -123,6 +124,30 @@ public class TileEntityShellStorageTest {
         TileEntityShellStorage tile = createTile(x, y, z);
         tile.resyncPlayer = -20;
         return tile;
+    }
+
+    @Test
+    public void anEmptyStorageDoesNotPollPower() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+
+        tile.updateEntity();
+
+        verify(this.world, never()).isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt());
+        this.shellHandler.verifyNoInteractions();
+    }
+
+    @Test
+    public void aNamedStorageStillPollsPower() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.hasPower = false;
+        tile.setPlayerName(PLAYER_NAME);
+        setPowReceived(tile, 1000);
+
+        tile.updateEntity();
+
+        verify(this.world, atLeastOnce()).isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt());
+        assertTrue("the power path still runs for a named shell", tile.hasPower);
+        this.shellHandler.verify(() -> ShellHandler.addShell(PLAYER_NAME, tile, true));
     }
 
     @Test

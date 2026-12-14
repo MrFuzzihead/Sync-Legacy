@@ -337,6 +337,38 @@ public class BlockDualVerticalInteractionTest {
     }
 
     @Test
+    public void breakingWithAStalePartnerLinkClearsThePartner() {
+        TileEntityShellConstructor bottom = constructor(10, 64, 10);
+        TileEntityShellConstructor top = constructor(10, 65, 10);
+        top.top = true;
+        // The top half keeps no back link: a stale/orphaned pair.
+        top.pair = null;
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(bottom);
+        when(this.world.getTileEntity(10, 65, 10)).thenReturn(top);
+
+        this.block.removedByPlayer(this.world, player("Bob", false), 10, 64, 10, true);
+
+        verify(this.world).playAuxSFX(2001, 10, 65, 10, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(this.world).setBlockToAir(10, 65, 10);
+        verify(this.world, Mockito.times(1)).spawnEntityInWorld(any(EntityItem.class));
+    }
+
+    @Test
+    public void breakBlockWithAStalePartnerLinkClearsThePartner() {
+        TileEntityShellConstructor bottom = constructor(10, 64, 10);
+        TileEntityShellConstructor top = constructor(10, 65, 10);
+        top.top = true;
+        top.pair = null;
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(bottom);
+        when(this.world.getTileEntity(10, 65, 10)).thenReturn(top);
+
+        this.block.breakBlock(this.world, 10, 64, 10, this.block, BlockDualVertical.META_SHELL_CONSTRUCTOR);
+
+        verify(this.world).playAuxSFX(2001, 10, 65, 10, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(this.world).setBlockToAir(10, 65, 10);
+    }
+
+    @Test
     public void breakingDuringTheSyncWindowKillsTheSyncingPlayer() {
         TileEntityShellStorage bottom = storage(10, 64, 10);
         bottom.syncing = true;

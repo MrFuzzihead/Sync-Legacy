@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,6 +36,7 @@ import net.minecraft.world.WorldProvider;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
@@ -271,6 +273,52 @@ public class BlockDualVerticalTest {
         this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
 
         verify(this.world).setBlockToAir(1, 2, 3);
+    }
+
+    @Test
+    public void removingTheFloorDropsOnePlacer() {
+        TileEntityShellStorage shell = new TileEntityShellStorage();
+        shell.setWorldObj(this.world);
+        shell.top = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(shell);
+        when(this.world.getTileEntity(1, 3, 3)).thenReturn(null);
+        Block floor = mock(Block.class);
+        when(floor.isOpaqueCube()).thenReturn(false);
+        when(this.world.getBlock(1, 1, 3)).thenReturn(floor);
+
+        this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
+
+        ArgumentCaptor<EntityItem> drop = ArgumentCaptor.forClass(EntityItem.class);
+        verify(this.world).spawnEntityInWorld(drop.capture());
+        assertEquals(
+            "a shelved storage drops the storage placer",
+            BlockDualVertical.META_SHELL_STORAGE,
+            drop.getValue()
+                .getEntityItem()
+                .getItemDamage());
+        assertEquals(10, drop.getValue().delayBeforeCanPickup);
+        verify(this.world).setBlockToAir(1, 2, 3);
+    }
+
+    @Test
+    public void removingTheFloorClearsAnOrphanedTopHalf() {
+        TileEntityShellConstructor bottom = new TileEntityShellConstructor();
+        bottom.setWorldObj(this.world);
+        bottom.top = false;
+        TileEntityShellConstructor top = new TileEntityShellConstructor();
+        top.setWorldObj(this.world);
+        top.top = true;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(bottom);
+        when(this.world.getTileEntity(1, 3, 3)).thenReturn(top);
+        Block floor = mock(Block.class);
+        when(floor.isOpaqueCube()).thenReturn(false);
+        when(this.world.getBlock(1, 1, 3)).thenReturn(floor);
+
+        this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
+
+        verify(this.world).setBlockToAir(1, 3, 3);
+        verify(this.world).setBlockToAir(1, 2, 3);
+        verify(this.world, times(1)).spawnEntityInWorld(any(EntityItem.class));
     }
 
     @Test
