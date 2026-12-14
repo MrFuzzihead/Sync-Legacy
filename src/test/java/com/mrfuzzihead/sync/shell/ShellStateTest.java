@@ -164,6 +164,18 @@ public class ShellStateTest {
     }
 
     @Test
+    public void compareToReturnsDimensionOrderWhenBothAreConstructors() {
+        ShellState first = new ShellState(0, 0, 0, 0);
+        first.dimName = "Overworld";
+        first.isConstructor = true;
+        ShellState second = new ShellState(0, 0, 0, 0);
+        second.dimName = "Overworld";
+        second.isConstructor = true;
+
+        assertEquals(0, first.compareTo(second));
+    }
+
+    @Test
     public void compareToIgnoresConstructorFlagWhenDimensionNamesDiffer() {
         ShellState constructor = new ShellState(0, 0, 0, 0);
         constructor.dimName = "Alpha";

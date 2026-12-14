@@ -42,23 +42,63 @@ public class PacketShellState extends AbstractPacket {
 
     public void writeTo(ByteBuf buffer, Side side) {
         buffer.writeBoolean(this.remove);
-        this.dv.writeShellStateData(buffer);
+        writeStateTo(buffer, this.dv);
     }
 
     public void readFrom(ByteBuf buffer, Side side) {
         this.remove = buffer.readBoolean();
-        this.x = buffer.readInt();
-        this.y = buffer.readInt();
-        this.z = buffer.readInt();
-        this.dim = buffer.readInt();
-        this.buildProgress = buffer.readFloat();
-        this.powerReceived = buffer.readFloat();
-        this.name = ByteBufUtils.readUTF8String(buffer);
-        this.dimName = ByteBufUtils.readUTF8String(buffer);
-        this.isConstructor = buffer.readBoolean();
-        this.isHome = buffer.readBoolean();
-        if (!this.isConstructor) {
-            this.tag = ByteBufUtils.readTag(buffer);
+        PacketShellState payload = readStateFrom(buffer);
+        this.x = payload.x;
+        this.y = payload.y;
+        this.z = payload.z;
+        this.dim = payload.dim;
+        this.buildProgress = payload.buildProgress;
+        this.powerReceived = payload.powerReceived;
+        this.name = payload.name;
+        this.dimName = payload.dimName;
+        this.isConstructor = payload.isConstructor;
+        this.isHome = payload.isHome;
+        this.tag = payload.tag;
+    }
+
+    /** Writes the shared per-shell payload used by both {@link PacketShellState} and {@link PacketShellList}. */
+    static void writeStateTo(ByteBuf buffer, TileEntityDualVertical dv) {
+        dv.writeShellStateData(buffer);
+    }
+
+    /** Reads the shared per-shell payload, without the leading removal flag, into a fresh holder. */
+    static PacketShellState readStateFrom(ByteBuf buffer) {
+        PacketShellState state = new PacketShellState();
+        state.x = buffer.readInt();
+        state.y = buffer.readInt();
+        state.z = buffer.readInt();
+        state.dim = buffer.readInt();
+        state.buildProgress = buffer.readFloat();
+        state.powerReceived = buffer.readFloat();
+        state.name = ByteBufUtils.readUTF8String(buffer);
+        state.dimName = ByteBufUtils.readUTF8String(buffer);
+        state.isConstructor = buffer.readBoolean();
+        state.isHome = buffer.readBoolean();
+        if (!state.isConstructor) {
+            state.tag = ByteBufUtils.readTag(buffer);
+        }
+        return state;
+    }
+
+    /**
+     * Inserts a decoded shell state into the client roster, creates its preview player when needed, and applies the
+     * storage equipment preview. Shared by {@link PacketShellState} and {@link PacketShellList}.
+     */
+    @SideOnly(Side.CLIENT)
+    static void applyClient(ShellState state, NBTTagCompound tag) {
+        Minecraft mc = Minecraft.getMinecraft();
+        upsertShell(Sync.proxy.tickHandlerClient.shells, state);
+
+        if (state.playerState == null) {
+            state.playerState = TileEntityShellStorage.createPlayer(mc.theWorld, mc.thePlayer.getCommandSenderName());
+        }
+        if (!state.isConstructor && tag != null && tag.hasKey("Inventory")) {
+            TileEntityDualVertical.addShowableEquipToPlayer(state.playerState, tag);
         }
     }
 
@@ -68,7 +108,6 @@ public class PacketShellState extends AbstractPacket {
 
     @SideOnly(Side.CLIENT)
     public void handleClient() {
-        Minecraft mc = Minecraft.getMinecraft();
         ShellState state = new ShellState(this.x, this.y, this.z, this.dim);
         if (this.remove) {
             for (int i = Sync.proxy.tickHandlerClient.shells.size() - 1; i >= 0; i--) {
@@ -85,18 +124,7 @@ public class PacketShellState extends AbstractPacket {
             state.isConstructor = this.isConstructor;
             state.isHome = this.isHome;
 
-            upsertShell(Sync.proxy.tickHandlerClient.shells, state);
-
-            if (state.playerState == null) {
-                state.playerState = TileEntityShellStorage
-                    .createPlayer(mc.theWorld, mc.thePlayer.getCommandSenderName());
-            }
-            if (!state.isConstructor) {
-                NBTTagCompound tag = this.tag;
-                if (tag.hasKey("Inventory")) {
-                    TileEntityDualVertical.addShowableEquipToPlayer(state.playerState, tag);
-                }
-            }
+            applyClient(state, this.tag);
         }
     }
 

@@ -113,7 +113,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
-        // Global backstop. The suite measures ~90% line / ~80% branch; the floor sits below that so a small
+        // Global backstop. The suite measures ~93% line / ~86% branch; the floor sits below that so a small
         // refactor does not fail CI, but a real regression does.
         rule {
             limit {
@@ -160,12 +160,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.91")
+                minimum = BigDecimal("0.93")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.80")
+                minimum = BigDecimal("0.82")
             }
         }
         rule {
@@ -177,7 +177,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.88")
+                minimum = BigDecimal("0.98")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.96")
             }
         }
         rule {
@@ -206,7 +211,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.97")
+                minimum = BigDecimal("0.98")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.93")
             }
         }
         rule {
@@ -269,7 +279,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.95")
+                minimum = BigDecimal("0.97")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.97")
             }
         }
         // The mod entrypoint was the weakest class in the audit; the lifecycle/IMC tests are what moved it.
@@ -282,12 +297,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.80")
+                minimum = BigDecimal("0.88")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.77")
+                minimum = BigDecimal("0.85")
             }
         }
     }

@@ -377,6 +377,37 @@ public class ChunkLoadHandlerTest {
         assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded(new ChunkCoordIntPair(2, 2), 0));
     }
 
+    @Test
+    public void tileEntityWithoutAWorldOrProviderIsNotLoaded() {
+        assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded((TileEntityDualVertical) null));
+
+        TileEntityDualVertical noWorld = mock(TileEntityDualVertical.class);
+        when(noWorld.getWorldObj()).thenReturn(null);
+        assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded(noWorld));
+
+        TileEntityDualVertical noProvider = mock(TileEntityDualVertical.class);
+        World providerless = mock(World.class);
+        when(noProvider.getWorldObj()).thenReturn(providerless);
+        assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded(noProvider));
+    }
+
+    @Test
+    public void nullTicketValuesAreIgnored() {
+        TileEntityDualVertical owner = dualVertical(world, 0, 64, 0, "Bob");
+        ChunkLoadHandler.shellTickets.put(owner, null);
+
+        assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded(new ChunkCoordIntPair(2, 2), 0));
+    }
+
+    @Test
+    public void anotherChunkInTheSameDimensionDoesNotCoverTheQuery() throws Exception {
+        TileEntityDualVertical owner = dualVertical(world, 0, 64, 0, "Bob");
+        Ticket ticket = ticket(world, new NBTTagCompound(), ImmutableSet.of(new ChunkCoordIntPair(1, 1)));
+        ChunkLoadHandler.shellTickets.put(owner, ticket);
+
+        assertFalse(ChunkLoadHandler.isAlreadyChunkLoaded(new ChunkCoordIntPair(2, 2), 0));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /**

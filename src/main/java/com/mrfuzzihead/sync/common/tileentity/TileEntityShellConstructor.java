@@ -161,26 +161,6 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
     }
 
     @Method(modid = "CoFHCore")
-    public int extractEnergy(ForgeDirection from, int maxExtract, boolean doExtract) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public boolean canConnectEnergy(ForgeDirection from) {
-        return !this.top;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getEnergyStored(ForgeDirection from) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getMaxEnergyStored(ForgeDirection from) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
     public int getInfoEnergyPerTick() {
         return this.powReceived;
     }

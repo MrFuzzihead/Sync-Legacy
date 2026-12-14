@@ -97,6 +97,28 @@ public class SyncStartEventTest {
     }
 
     @Test
+    public void syncStartEventWithAShellMissingItsWorldReportsDimensionZero() {
+        TileEntityDualVertical shell = mock(TileEntityDualVertical.class);
+        when(shell.getWorldObj()).thenReturn(null);
+
+        SyncStartEvent withShell = new SyncStartEvent(player, shell, previousTag, nextTag, 4, 5, 6);
+
+        assertEquals(0, withShell.getTargetDimension());
+    }
+
+    @Test
+    public void syncStartEventWithAWorldMissingItsProviderReportsDimensionZero() {
+        TileEntityDualVertical shell = mock(TileEntityDualVertical.class);
+        World world = mock(World.class);
+        setWorldProvider(world, null);
+        when(shell.getWorldObj()).thenReturn(world);
+
+        SyncStartEvent withShell = new SyncStartEvent(player, shell, previousTag, nextTag, 4, 5, 6);
+
+        assertEquals(0, withShell.getTargetDimension());
+    }
+
+    @Test
     public void syncStartEventWithoutAShellReportsDimensionZero() {
         assertNull(event.getShell());
         assertEquals(0, event.getTargetDimension());

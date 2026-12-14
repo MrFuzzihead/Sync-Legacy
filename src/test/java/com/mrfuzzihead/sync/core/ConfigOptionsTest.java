@@ -117,6 +117,34 @@ public class ConfigOptionsTest {
     }
 
     @Test
+    public void clearingTheConfigResetsCachedBlacklists() {
+        when(this.config.getString("dimensionBlacklist")).thenReturn("7");
+        assertTrue(Sync.isDimensionBlacklisted(7));
+        when(this.config.getString("treadmillBlacklist")).thenReturn("net.minecraft.entity.passive.EntityPig");
+        assertTrue(Sync.isTreadmillEntityBlacklisted("net.minecraft.entity.passive.EntityPig"));
+
+        Sync.config = null;
+
+        assertFalse(Sync.isDimensionBlacklisted(7));
+        assertFalse(Sync.isTreadmillEntityBlacklisted("net.minecraft.entity.passive.EntityPig"));
+        assertFalse(Sync.isDimensionBlacklisted(7));
+        assertFalse(Sync.isTreadmillEntityBlacklisted("net.minecraft.entity.passive.EntityPig"));
+    }
+
+    @Test
+    public void treadmillBlacklistIgnoresWhitespaceAndEmptyTokens() {
+        when(this.config.getString("treadmillBlacklist")).thenReturn(" , net.minecraft.entity.passive.EntityPig ,, ");
+
+        assertTrue(Sync.isTreadmillEntityBlacklisted("net.minecraft.entity.passive.EntityPig"));
+        assertFalse(Sync.isTreadmillEntityBlacklisted("net.minecraft.entity.passive.EntityCow"));
+    }
+
+    @Test
+    public void powerForNullReturnsNull() {
+        assertNull(SyncAPI.powerFor(null));
+    }
+
+    @Test
     public void keepInventoryOnSyncReadsTheIntBool() {
         when(this.config.getInt("keepInventoryOnSync")).thenReturn(1);
         assertTrue(Sync.keepInventoryOnSync());

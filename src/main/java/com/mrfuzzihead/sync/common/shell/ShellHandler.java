@@ -17,7 +17,7 @@ import com.google.common.collect.HashMultimap;
 import com.google.common.collect.SetMultimap;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
-import com.mrfuzzihead.sync.common.packet.PacketClearShellList;
+import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 
@@ -90,8 +90,6 @@ public class ShellHandler {
         ArrayList<TileEntityDualVertical> dvs = new ArrayList<>();
         ArrayList<TileEntityDualVertical> remove = new ArrayList<>();
         if (all) {
-            PacketHandler.sendToPlayer(Sync.channels, new PacketClearShellList(), player);
-
             for (Entry<String, TileEntityDualVertical> e : playerShells.entries()) {
                 if (e.getKey()
                     .equalsIgnoreCase(player.getCommandSenderName())) {
@@ -108,9 +106,21 @@ public class ShellHandler {
             dvs.add(dv);
         }
 
-        for (TileEntityDualVertical dv1 : dvs) {
-            if (!dv1.top) {
-                PacketHandler.sendToPlayer(Sync.channels, new PacketShellState(dv1, false), player);
+        if (all) {
+            List<TileEntityDualVertical> roster = new ArrayList<>();
+            for (TileEntityDualVertical dv1 : dvs) {
+                if (!dv1.top) {
+                    roster.add(dv1);
+                }
+            }
+            if (!roster.isEmpty()) {
+                PacketHandler.sendToPlayer(Sync.channels, new PacketShellList(roster), player);
+            }
+        } else {
+            for (TileEntityDualVertical dv1 : dvs) {
+                if (!dv1.top) {
+                    PacketHandler.sendToPlayer(Sync.channels, new PacketShellState(dv1, false), player);
+                }
             }
         }
 

@@ -227,6 +227,53 @@ public class ShellRegistryDataTest {
     }
 
     @Test
+    public void recordConstructorDefaultsNullStringsToEmpty() {
+        Record record = new Record(null, null, null, 0, 1, 2, 3, false);
+
+        assertEquals("", record.playerName);
+        assertEquals("", record.name);
+        assertEquals("", record.type);
+    }
+
+    @Test
+    public void matchesChecksEveryCoordinateAndTheOwner() {
+        Record record = record("Alice", 0, 1, 2, 3);
+
+        assertTrue(record.matches("alice", 0, 1, 2, 3));
+        assertFalse(record.matches("Alice", 1, 1, 2, 3));
+        assertFalse(record.matches("Alice", 0, 9, 2, 3));
+        assertFalse(record.matches("Alice", 0, 1, 9, 3));
+        assertFalse(record.matches("Alice", 0, 1, 2, 9));
+        assertFalse(record.matches("Bob", 0, 1, 2, 3));
+    }
+
+    @Test
+    public void recordEqualityComparesEveryField() {
+        Record base = record("Alice", 0, 1, 2, 3);
+
+        assertNotEquals(base, new Record("Alice", "Home", "storage", 1, 1, 2, 3, false));
+        assertNotEquals(base, new Record("Alice", "Home", "storage", 0, 9, 2, 3, false));
+        assertNotEquals(base, new Record("Alice", "Home", "storage", 0, 1, 9, 3, false));
+        assertNotEquals(base, new Record("Alice", "Home", "storage", 0, 1, 2, 9, false));
+        assertNotEquals(base, new Record("Alice", "Home", "storage", 0, 1, 2, 3, true));
+        assertNotEquals(base, new Record("Bob", "Home", "storage", 0, 1, 2, 3, false));
+        assertNotEquals(base, new Record("Alice", "Other", "storage", 0, 1, 2, 3, false));
+        assertNotEquals(base, new Record("Alice", "Home", "constructor", 0, 1, 2, 3, false));
+    }
+
+    @Test
+    public void namedConstructorCreatesAnEmptyRegistry() {
+        ShellRegistryData data = new ShellRegistryData("sync_shells_custom");
+
+        assertEquals(0, data.size());
+    }
+
+    @Test
+    public void removeRejectsANullPlayerName() {
+        assertFalse(new ShellRegistryData().remove(null, 0, 1, 2, 3));
+    }
+
+    @Test
     public void recordEqualityRejectsForeignTypes() {
         Record record = record("Alice", 0, 1, 2, 3);
         assertFalse(record.equals("not a record"));

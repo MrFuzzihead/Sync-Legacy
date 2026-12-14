@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Random;
 
 import net.minecraft.nbt.NBTTagCompound;
@@ -23,10 +24,12 @@ import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerEnterStorage;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketShellDeath;
+import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.packet.PacketSyncRequest;
 import com.mrfuzzihead.sync.common.packet.PacketUpdatePlayerOnZoomFinish;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 
 import cpw.mods.fml.relauncher.Side;
@@ -347,6 +350,78 @@ public class PacketCodecPropertyTest extends PacketTestSupport {
         assertTrue(decoded.isConstructor);
         assertFalse(decoded.isHome);
         assertNull(decoded.tag);
+    }
+
+    @Test
+    public void shellListEmptyWritesOnlyTheCount() {
+        ByteBuf buffer = Unpooled.buffer();
+        new PacketShellList(Collections.<TileEntityDualVertical>emptyList()).writeTo(buffer, Side.CLIENT);
+        assertEquals(4, buffer.readableBytes());
+
+        PacketShellList decoded = new PacketShellList();
+        decoded.readFrom(buffer, Side.CLIENT);
+        assertEquals(0, buffer.readableBytes());
+        assertTrue(decoded.states.isEmpty());
+    }
+
+    @Test
+    public void shellListSingleConstructorLengthMatchesShellStatePayload() {
+        when(config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(500);
+        TileEntityShellConstructor shell = new TileEntityShellConstructor();
+        shell.xCoord = 1;
+        shell.yCoord = 2;
+        shell.zCoord = 3;
+        shell.setWorldObj(mockWorld(0, "Overworld"));
+        shell.setName("Constructor");
+        shell.setPlayerName("Alice");
+        shell.constructionProgress = 123.5F;
+        setField(shell, "powReceived", 5);
+
+        ByteBuf stateBuffer = Unpooled.buffer();
+        new PacketShellState(shell, false).writeTo(stateBuffer, Side.CLIENT);
+        int statePayload = stateBuffer.readableBytes() - 1;
+
+        ByteBuf listBuffer = Unpooled.buffer();
+        new PacketShellList(Collections.singletonList(shell)).writeTo(listBuffer, Side.CLIENT);
+        int listLength = listBuffer.readableBytes();
+        assertEquals(1, listBuffer.readInt());
+        assertEquals(4 + statePayload, listLength);
+    }
+
+    @Test
+    public void shellListMultiLengthIsCountPlusEachStatePayload() {
+        when(config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(500);
+        TileEntityShellConstructor constructor = new TileEntityShellConstructor();
+        constructor.xCoord = 1;
+        constructor.yCoord = 2;
+        constructor.zCoord = 3;
+        constructor.setWorldObj(mockWorld(0, "Overworld"));
+        constructor.setName("Constructor");
+        constructor.setPlayerName("Alice");
+        setField(constructor, "powReceived", 5);
+
+        TestDualVertical storage = new TestDualVertical();
+        storage.xCoord = 10;
+        storage.yCoord = 20;
+        storage.zCoord = 30;
+        storage.setWorldObj(mockWorld(-1, "The Nether"));
+        storage.setName("Base One");
+        storage.setPlayerName("Alice");
+        storage.setPowReceived(25);
+        NBTTagCompound playerTag = new NBTTagCompound();
+        playerTag.setInteger("SelectedItemSlot", 0);
+        storage.setPlayerNBT(playerTag);
+
+        ByteBuf first = Unpooled.buffer();
+        new PacketShellState(constructor, false).writeTo(first, Side.CLIENT);
+        ByteBuf second = Unpooled.buffer();
+        new PacketShellState(storage, false).writeTo(second, Side.CLIENT);
+
+        ByteBuf listBuffer = Unpooled.buffer();
+        new PacketShellList(Arrays.asList(constructor, storage)).writeTo(listBuffer, Side.CLIENT);
+        int listLength = listBuffer.readableBytes();
+        assertEquals(2, listBuffer.readInt());
+        assertEquals(4 + (first.readableBytes() - 1) + (second.readableBytes() - 1), listLength);
     }
 
     @Test(expected = IndexOutOfBoundsException.class)

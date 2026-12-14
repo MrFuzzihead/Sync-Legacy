@@ -24,9 +24,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import net.minecraft.entity.passive.EntityChicken;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.item.Item;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.DimensionManager;
@@ -45,6 +47,7 @@ import org.mockito.Mockito;
 
 import com.google.common.collect.ImmutableList;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
+import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
@@ -58,6 +61,7 @@ import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCEvent;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCMessage;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.eventhandler.EventBus;
 import cpw.mods.fml.relauncher.Side;
 import ichun.client.keybind.KeyBind;
@@ -127,6 +131,20 @@ public class SyncLifecycleTest {
         Sync.hasCoFHCore = originalHasCoFHCore;
 
         dimensionManager.close();
+    }
+
+    @Test
+    public void onConfigChangeAcceptsTheChange() {
+        assertTrue(new Sync().onConfigChange(config, null));
+    }
+
+    @Test
+    public void serverStartingRegistersTheSyncCommand() {
+        FMLServerStartingEvent event = mock(FMLServerStartingEvent.class);
+
+        new Sync().serverStarting(event);
+
+        verify(event).registerServerCommand(any(CommandSync.class));
     }
 
     // ------------------------------------------------------------------ serverStarted
@@ -411,6 +429,20 @@ public class SyncLifecycleTest {
         assertEquals("malformed payloads must not register anything", before, Sync.treadmillEntityHashMap);
     }
 
+    @Test
+    public void processIMCProcessesOnlyValidTreadmillMessages() throws Exception {
+        Sync.treadmillEntityHashMap.clear();
+
+        new Sync().processIMC(
+            imcEvent(
+                imcMessage("other", "net.minecraft.entity.passive.EntityPig:2"),
+                imcMessage("treadmill", new NBTTagCompound()),
+                imcMessage("treadmill", "net.minecraft.entity.passive.EntityChicken:5")));
+
+        assertEquals(Integer.valueOf(5), Sync.treadmillEntityHashMap.get(EntityChicken.class));
+        assertNull(Sync.treadmillEntityHashMap.get(EntityPig.class));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** {@code updateSession("hardMode", x)} carries an autoboxed {@link Integer}; returns it for comparison. */
@@ -420,7 +452,7 @@ public class SyncLifecycleTest {
         return value.getValue();
     }
 
-    private static IMCMessage imcMessage(String key, String value) throws Exception {
+    private static IMCMessage imcMessage(String key, Object value) throws Exception {
         Constructor<IMCMessage> constructor = IMCMessage.class.getDeclaredConstructor(String.class, Object.class);
         constructor.setAccessible(true);
         return constructor.newInstance(key, value);

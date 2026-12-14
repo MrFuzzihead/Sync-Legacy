@@ -39,7 +39,7 @@ import ichun.common.core.network.PacketHandler;
 import io.netty.buffer.ByteBuf;
 
 @Interface(iface = "cofh.api.energy.IEnergyHandler", modid = "CoFHCore")
-public abstract class TileEntityDualVertical extends TileEntity implements IEnergyHandler {
+public abstract class TileEntityDualVertical extends EnergyHandlerBase implements IEnergyHandler {
 
     // Resync timeline. resyncPlayer counts down once per server tick from RESYNC_START; each step fires as the
     // counter reaches its value. Anything above RESYNC_ARRIVE is a transfer that has not landed yet.
@@ -497,6 +497,11 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
             this.yCoord,
             this.zCoord,
             this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+    }
+
+    @Override
+    protected boolean isConnectionBlocked() {
+        return this.top;
     }
 
     public float getBuildProgress() {

@@ -80,6 +80,31 @@ public class BlockDualVertical extends BlockContainer {
         }
     }
 
+    private static TileEntityDualVertical getShellAt(IBlockAccess world, int x, int y, int z) {
+        return getShellAt(world.getTileEntity(x, y, z));
+    }
+
+    private static TileEntityDualVertical getShellAt(TileEntity tileEntity) {
+        return tileEntity instanceof TileEntityDualVertical ? (TileEntityDualVertical) tileEntity : null;
+    }
+
+    /**
+     * Returns the dual-vertical tile entity directly across the pair boundary: below a top half, above a bottom half.
+     */
+    private static TileEntityDualVertical getPair(IBlockAccess world, int x, int y, int z,
+        TileEntityDualVertical shell) {
+        return getShellAt(world, x, y + (shell.top ? -1 : 1), z);
+    }
+
+    /**
+     * Resolves the bottom half of a pair: the shell itself when it is not the top, or the dual-vertical tile entity
+     * below a top half. Returns null when a top half has no matching dual-vertical tile below it.
+     */
+    private static TileEntityDualVertical resolveBottomShell(IBlockAccess world, int x, int y, int z,
+        TileEntityDualVertical shell) {
+        return shell.top ? getPair(world, x, y, z, shell) : shell;
+    }
+
     public TileEntity createNewTileEntity(World world, int i) {
         return new TileEntityShellConstructor();
     }
@@ -125,13 +150,11 @@ public class BlockDualVertical extends BlockContainer {
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitVecX,
         float hitVecY, float hitVecZ) {
         TileEntity tileEntity = world.getTileEntity(x, y, z);
-        if (tileEntity instanceof TileEntityDualVertical && !(player instanceof FakePlayer)) {
-            TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
-            if (dualVertical.top) {
-                TileEntity tileEntityPair = world.getTileEntity(x, y - 1, z);
-                if (tileEntityPair instanceof TileEntityDualVertical) {
-                    dualVertical = (TileEntityDualVertical) tileEntityPair;
-                }
+        TileEntityDualVertical dualVertical = getShellAt(tileEntity);
+        if (dualVertical != null && !(player instanceof FakePlayer)) {
+            TileEntityDualVertical bottom = resolveBottomShell(world, x, y, z, dualVertical);
+            if (bottom != null) {
+                dualVertical = bottom;
             }
 
             if (dualVertical instanceof TileEntityShellConstructor) {
@@ -222,7 +245,7 @@ public class BlockDualVertical extends BlockContainer {
                 treadmill = treadmill.pair;
             }
 
-            if (treadmill != null && treadmill.latchedEnt == null) {
+            if (treadmill != null && treadmill.getLatchedEntity() == null) {
                 double radius = 7.0;
                 List list = world.getEntitiesWithinAABB(
                     EntityLiving.class,
@@ -234,7 +257,7 @@ public class BlockDualVertical extends BlockContainer {
                         if (entityliving.getLeashed() && entityliving.getLeashedToEntity() == player
                             && TileEntityTreadmill.isEntityValidForTreadmill(entityliving)) {
                             if (!world.isRemote) {
-                                treadmill.latchedEnt = entityliving;
+                                treadmill.setLatchedEntity(entityliving);
                                 treadmill.latchedHealth = entityliving.getHealth();
                                 entityliving.setLocationAndAngles(
                                     treadmill.getMidCoord(0),
@@ -262,7 +285,7 @@ public class BlockDualVertical extends BlockContainer {
                         treadmill.yCoord + 0.175,
                         treadmill.getMidCoord(1));
                     if (TileEntityTreadmill.isEntityValidForTreadmill(entity)) {
-                        treadmill.latchedEnt = (EntityLiving) entity;
+                        treadmill.setLatchedEntity((EntityLiving) entity);
                         treadmill.latchedHealth = ((EntityLiving) entity).getHealth();
                         entity.setLocationAndAngles(
                             treadmill.getMidCoord(0),
@@ -309,12 +332,10 @@ public class BlockDualVertical extends BlockContainer {
 
     public void onEntityCollidedWithBlock(World world, int x, int y, int z, Entity entity) {
         if (entity instanceof EntityPlayer && !(entity instanceof FakePlayer)) {
-            TileEntity tileEntity = world.getTileEntity(x, y, z);
-            if (tileEntity instanceof TileEntityDualVertical) {
-                TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
+            TileEntityDualVertical dualVertical = getShellAt(world, x, y, z);
+            if (dualVertical != null) {
                 if (dualVertical.top) {
-                    TileEntity tileEntityPair = world.getTileEntity(x, y - 1, z);
-                    if (tileEntityPair instanceof TileEntityDualVertical) {
+                    if (resolveBottomShell(world, x, y, z, dualVertical) != null) {
                         this.onEntityCollidedWithBlock(world, x, y - 1, z, entity);
                     }
                 } else if (dualVertical instanceof TileEntityShellStorage) {
@@ -349,16 +370,12 @@ public class BlockDualVertical extends BlockContainer {
     public void addCollisionBoxesToList(World world, int x, int y, int z, AxisAlignedBB aabb, List list,
         Entity entity) {
         TileEntity tileEntity = world.getTileEntity(x, y, z);
-        if (tileEntity instanceof TileEntityDualVertical) {
-            TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
-            boolean top = false;
-            if (dualVertical.top) {
-                TileEntity tileEntityPair = world.getTileEntity(x, y - 1, z);
-                if (tileEntityPair instanceof TileEntityDualVertical) {
-                    dualVertical = (TileEntityDualVertical) tileEntityPair;
-                }
-
-                top = true;
+        TileEntityDualVertical dualVertical = getShellAt(tileEntity);
+        if (dualVertical != null) {
+            boolean top = dualVertical.top;
+            TileEntityDualVertical bottom = resolveBottomShell(world, x, y, z, dualVertical);
+            if (bottom != null) {
+                dualVertical = bottom;
             }
 
             if (dualVertical instanceof TileEntityShellConstructor) {
@@ -421,8 +438,8 @@ public class BlockDualVertical extends BlockContainer {
 
     public void onNeighborBlockChange(World world, int x, int y, int z, Block block) {
         TileEntity tileEntity = world.getTileEntity(x, y, z);
-        if (tileEntity instanceof TileEntityDualVertical) {
-            TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
+        TileEntityDualVertical dualVertical = getShellAt(tileEntity);
+        if (dualVertical != null) {
             if (!dualVertical.top && !world.getBlock(x, y - 1, z)
                 .isOpaqueCube()) {
                 if (!world.isRemote && Sync.itemBlockPlacer != null) {
@@ -462,12 +479,10 @@ public class BlockDualVertical extends BlockContainer {
 
     public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean willHarvest) {
         if (!world.isRemote) {
-            TileEntity tileEntity = world.getTileEntity(x, y, z);
-            if (tileEntity instanceof TileEntityDualVertical) {
-                TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
-                TileEntity tileEntityPair = world.getTileEntity(x, y + (dualVertical.top ? -1 : 1), z);
-                if (tileEntityPair instanceof TileEntityDualVertical) {
-                    TileEntityDualVertical dualVerticalPair = (TileEntityDualVertical) tileEntityPair;
+            TileEntityDualVertical dualVertical = getShellAt(world, x, y, z);
+            if (dualVertical != null) {
+                TileEntityDualVertical dualVerticalPair = getPair(world, x, y, z, dualVertical);
+                if (dualVerticalPair != null) {
                     if (dualVerticalPair.pair == dualVertical) {
                         world.playAuxSFX(
                             2001,
@@ -527,11 +542,10 @@ public class BlockDualVertical extends BlockContainer {
 
     public void breakBlock(World world, int x, int y, int z, Block block, int blockMeta) {
         TileEntity tileEntity = world.getTileEntity(x, y, z);
-        if (tileEntity instanceof TileEntityDualVertical) {
-            TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
-            TileEntity tileEntityPair = world.getTileEntity(x, y + (dualVertical.top ? -1 : 1), z);
-            if (tileEntityPair instanceof TileEntityDualVertical) {
-                TileEntityDualVertical dualVerticalPair = (TileEntityDualVertical) tileEntityPair;
+        TileEntityDualVertical dualVertical = getShellAt(tileEntity);
+        if (dualVertical != null) {
+            TileEntityDualVertical dualVerticalPair = getPair(world, x, y, z, dualVertical);
+            if (dualVerticalPair != null) {
                 if (dualVerticalPair.pair == dualVertical) {
                     world.playAuxSFX(
                         2001,
@@ -679,9 +693,8 @@ public class BlockDualVertical extends BlockContainer {
     }
 
     public int getComparatorInputOverride(World par1World, int par2, int par3, int par4, int par5) {
-        if (par1World.getTileEntity(par2, par3, par4) instanceof TileEntityDualVertical) {
-            TileEntityDualVertical tileEntityDualVertical = (TileEntityDualVertical) par1World
-                .getTileEntity(par2, par3, par4);
+        TileEntityDualVertical tileEntityDualVertical = getShellAt(par1World, par2, par3, par4);
+        if (tileEntityDualVertical != null) {
             float progress = tileEntityDualVertical.getBuildProgress();
             int requirement = Sync.config.getSessionInt("shellConstructionPowerRequirement");
             int steps = Math.max(1, requirement / 15);
@@ -693,14 +706,13 @@ public class BlockDualVertical extends BlockContainer {
     }
 
     public boolean isSideSolid(IBlockAccess world, int x, int y, int z, ForgeDirection side) {
-        TileEntity tileEntity = world.getTileEntity(x, y, z);
-        if (tileEntity instanceof TileEntityDualVertical) {
-            TileEntityDualVertical dualVertical = (TileEntityDualVertical) tileEntity;
+        TileEntityDualVertical dualVertical = getShellAt(world, x, y, z);
+        if (dualVertical != null) {
             if (side == ForgeDirection.DOWN || side == ForgeDirection.UP) {
                 return true;
             }
 
-            if (!(tileEntity instanceof TileEntityShellConstructor)) {
+            if (!(dualVertical instanceof TileEntityShellConstructor)) {
                 switch (dualVertical.face) {
                     case 0:
                         return side == ForgeDirection.SOUTH;

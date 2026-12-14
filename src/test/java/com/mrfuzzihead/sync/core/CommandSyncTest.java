@@ -59,12 +59,14 @@ public class CommandSyncTest {
         when(sender.getCommandSenderName()).thenReturn("Alice");
         command = new CommandSync();
         ShellHandler.clear();
+        ShellHandler.setRegistryData(null);
         ChunkLoadHandler.shellTickets.clear();
     }
 
     @After
     public void tearDown() {
         ShellHandler.clear();
+        ShellHandler.setRegistryData(null);
         ChunkLoadHandler.shellTickets.clear();
         commandBase.close();
     }
@@ -372,6 +374,112 @@ public class CommandSyncTest {
 
             statCollector.verify(() -> StatCollector.translateToLocal("chat.command.sync.usage"));
         }
+    }
+
+    @Test
+    public void unknownSubCommandWithTwoArgumentsShowsTheSyncUsage() {
+        command.processCommand(sender, new String[] { "explode", "Bob" });
+
+        assertEquals("chat.command.sync.usage", lastChatTranslationKey());
+        commandBase.verify(() -> CommandBase.getPlayer(any(ICommandSender.class), anyString()), never());
+    }
+
+    @Test
+    public void listIgnoresShellsRegisteredToAnotherPlayer() {
+        TileEntityDualVertical bobShell = mock(TileEntityDualVertical.class);
+        bobShell.xCoord = 1;
+        bobShell.yCoord = 60;
+        bobShell.zCoord = 2;
+        ShellHandler.playerShells.put("Bob", bobShell);
+
+        command.processCommand(sender, new String[] { "list", "Alice" });
+
+        assertEquals("chat.command.list.none", lastChatTranslationKey());
+    }
+
+    @Test
+    public void listReportsPersistedRecordsThatDoNotMatchTheLiveShell() throws Exception {
+        TileEntityShellStorage storage = mock(TileEntityShellStorage.class);
+        storage.xCoord = 1;
+        storage.yCoord = 60;
+        storage.zCoord = 2;
+        when(storage.getWorldObj()).thenReturn(world(0));
+
+        ShellRegistryData data = new ShellRegistryData();
+        data.add(new ShellRegistryData.Record("Bob", "", "storage", 0, 2, 60, 2, true));
+        data.add(new ShellRegistryData.Record("Bob", "", "storage", 0, 1, 61, 2, true));
+        data.add(new ShellRegistryData.Record("Bob", "", "storage", 0, 1, 60, 3, true));
+        data.add(new ShellRegistryData.Record("Bob", "Home", "storage", 7, 1, 60, 2, true));
+        ShellHandler.setRegistryData(data);
+        ShellHandler.addShell("Bob", storage, false);
+
+        command.processCommand(sender, new String[] { "list", "Bob" });
+
+        List<ChatComponentTranslation> messages = chatMessages(5);
+        int unloaded = 0;
+        boolean named = false;
+        for (ChatComponentTranslation message : messages) {
+            String line = lineOf(message);
+            if (line.contains("(unloaded)")) {
+                unloaded++;
+            }
+            if (line.contains("name=Home")) {
+                named = true;
+            }
+        }
+        assertEquals(4, unloaded);
+        assertTrue(named);
+    }
+
+    @Test
+    public void listDescribesGenericShellsAndMissingWorldProviders() throws Exception {
+        TileEntityDualVertical plain = mock(TileEntityDualVertical.class);
+        plain.xCoord = 1;
+        plain.yCoord = 2;
+        plain.zCoord = 3;
+        when(plain.getWorldObj()).thenReturn(null);
+        ShellHandler.addShell("Bob", plain, false);
+
+        World providerless = mock(World.class);
+        TileEntityDualVertical noProvider = mock(TileEntityDualVertical.class);
+        noProvider.xCoord = 4;
+        noProvider.yCoord = 5;
+        noProvider.zCoord = 6;
+        when(noProvider.getWorldObj()).thenReturn(providerless);
+        ShellHandler.addShell("Bob", noProvider, false);
+
+        command.processCommand(sender, new String[] { "list", "Bob" });
+
+        List<ChatComponentTranslation> messages = chatMessages(2);
+        for (ChatComponentTranslation message : messages) {
+            String line = lineOf(message);
+            assertTrue(line, line.contains("dim 0"));
+            assertTrue(line, line.contains("progress=n/a"));
+            assertFalse(line, line.contains("type=storage"));
+            assertFalse(line, line.contains("type=constructor"));
+        }
+    }
+
+    @Test
+    public void resetCountsOnlyRecordsThatWereActuallyRemoved() {
+        ShellRegistryData.Record record = new ShellRegistryData.Record("Bob", "", "storage", 0, 1, 2, 3, false);
+
+        try (MockedStatic<ShellHandler> shellHandler = Mockito.mockStatic(ShellHandler.class)) {
+            shellHandler.when(() -> ShellHandler.storedShells("Bob"))
+                .thenReturn(java.util.Collections.singletonList(record));
+            shellHandler.when(() -> ShellHandler.removeStored(record))
+                .thenReturn(false);
+
+            command.processCommand(sender, new String[] { "reset", "Bob" });
+
+            shellHandler.verify(() -> ShellHandler.removeStored(record));
+        }
+
+        ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        commandBase.verify(
+            () -> CommandBase
+                .func_152373_a(eq(sender), any(ICommand.class), eq("chat.command.reset.success"), params.capture()));
+        assertEquals(0, params.getValue()[1]);
     }
 
     private static World world(int dimensionId) throws Exception {

@@ -30,7 +30,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 
 @Interface(iface = "cofh.api.energy.IEnergyHandler", modid = "CoFHCore")
-public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
+public class TileEntityTreadmill extends EnergyHandlerBase implements IEnergyHandler {
 
     /**
      * Idle treadmills only look for a new entity every this many server ticks. The counter starts at zero so the
@@ -53,6 +53,14 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
     public TileEntityTreadmill() {
         this.face = 0;
         this.resync = false;
+    }
+
+    public EntityLiving getLatchedEntity() {
+        return this.latchedEnt;
+    }
+
+    public void setLatchedEntity(EntityLiving latchedEntity) {
+        this.latchedEnt = latchedEntity;
     }
 
     public void updateEntity() {
@@ -505,23 +513,8 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
         return 0;
     }
 
-    @Method(modid = "CoFHCore")
-    public int extractEnergy(ForgeDirection from, int maxExtract, boolean doExtract) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public boolean canConnectEnergy(ForgeDirection from) {
-        return !this.back;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getEnergyStored(ForgeDirection from) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getMaxEnergyStored(ForgeDirection from) {
-        return 0;
+    @Override
+    protected boolean isConnectionBlocked() {
+        return this.back;
     }
 }

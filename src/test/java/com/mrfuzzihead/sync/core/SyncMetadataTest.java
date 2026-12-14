@@ -146,6 +146,14 @@ public class SyncMetadataTest {
     }
 
     @Test
+    public void registerTreadmillEntityRejectsNullAndBlankNames() {
+        assertFalse(Sync.registerTreadmillEntity(null, 4));
+        assertFalse(Sync.registerTreadmillEntity("", 4));
+        assertFalse(Sync.registerTreadmillEntity("   ", 4));
+        assertEquals(savedTreadmillEntities, Sync.treadmillEntityHashMap);
+    }
+
+    @Test
     public void registerTreadmillEntityRejectsNegativePower() {
         assertFalse(Sync.registerTreadmillEntity(EntityChicken.class.getName(), -1));
         assertEquals(savedTreadmillEntities, Sync.treadmillEntityHashMap);

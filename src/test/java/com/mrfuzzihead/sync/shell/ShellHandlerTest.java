@@ -32,7 +32,7 @@ import org.mockito.MockedStatic;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
-import com.mrfuzzihead.sync.common.packet.PacketClearShellList;
+import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
@@ -261,7 +261,7 @@ public class ShellHandlerTest {
     }
 
     @Test
-    public void updateAllSendsClearPacketThenRegisteredShellStates() {
+    public void updateAllSendsOneRosterPacket() {
         TileEntityDualVertical shell = newShell(4, 60, 8);
         EntityPlayer player = newPlayer(PLAYER_NAME);
         ShellHandler.addShell(PLAYER_NAME, shell, false);
@@ -271,12 +271,12 @@ public class ShellHandlerTest {
             ShellHandler.updatePlayerOfShells(player, null, true);
 
             ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
-            packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(2));
+            packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(1));
 
-            List<AbstractPacket> all = sent.getAllValues();
-            assertTrue(all.get(0) instanceof PacketClearShellList);
-            assertTrue(all.get(1) instanceof PacketShellState);
-            assertFalse(((PacketShellState) all.get(1)).remove);
+            assertTrue(sent.getValue() instanceof PacketShellList);
+            List<TileEntityDualVertical> roster = ((PacketShellList) sent.getValue()).shells;
+            assertEquals(1, roster.size());
+            assertEquals(shell, roster.get(0));
         }
     }
 
@@ -294,16 +294,16 @@ public class ShellHandlerTest {
             ShellHandler.updatePlayerOfShells(player, null, true);
 
             ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
-            packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(2));
+            packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(1));
 
-            PacketShellState statePacket = (PacketShellState) sent.getAllValues()
-                .get(1);
-            assertEquals(ownShell, statePacket.dv);
+            PacketShellList listPacket = (PacketShellList) sent.getValue();
+            assertEquals(1, listPacket.shells.size());
+            assertEquals(ownShell, listPacket.shells.get(0));
         }
     }
 
     @Test
-    public void updateAllSkipsTopShells() {
+    public void updateAllSkipsTopShellsAndSendsNoEmptyPacket() {
         TileEntityDualVertical topShell = newShell(4, 60, 8);
         topShell.top = true;
         EntityPlayer player = newPlayer(PLAYER_NAME);
@@ -313,9 +313,7 @@ public class ShellHandlerTest {
             MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
             ShellHandler.updatePlayerOfShells(player, null, true);
 
-            packets
-                .verify(() -> PacketHandler.sendToPlayer(any(), any(PacketClearShellList.class), eq(player)), times(1));
-            packets.verify(() -> PacketHandler.sendToPlayer(any(), any(PacketShellState.class), eq(player)), never());
+            packets.verify(() -> PacketHandler.sendToPlayer(any(), any(AbstractPacket.class), eq(player)), never());
         }
     }
 
@@ -333,7 +331,7 @@ public class ShellHandlerTest {
 
             ShellHandler.updatePlayerOfShells(player, null, true);
 
-            packets.verify(() -> PacketHandler.sendToPlayer(any(), any(PacketShellState.class), eq(player)), never());
+            packets.verify(() -> PacketHandler.sendToPlayer(any(), any(AbstractPacket.class), eq(player)), never());
             chunkLoader.verify(() -> ChunkLoadHandler.removeShellAsChunkloader(stale));
         }
 
@@ -372,8 +370,7 @@ public class ShellHandlerTest {
         try (MockedStatic<PacketHandler> packets = mockStatic(PacketHandler.class)) {
             ShellHandler.updatePlayerOfShells(player, shell, false);
 
-            packets
-                .verify(() -> PacketHandler.sendToPlayer(any(), any(PacketClearShellList.class), eq(player)), never());
+            packets.verify(() -> PacketHandler.sendToPlayer(any(), any(PacketShellList.class), eq(player)), never());
 
             ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
             packets.verify(() -> PacketHandler.sendToPlayer(any(), sent.capture(), eq(player)), times(1));

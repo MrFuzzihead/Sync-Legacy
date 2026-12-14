@@ -207,23 +207,4 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
         }
     }
 
-    @Method(modid = "CoFHCore")
-    public int extractEnergy(ForgeDirection from, int maxExtract, boolean simulate) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public boolean canConnectEnergy(ForgeDirection from) {
-        return !this.top;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getEnergyStored(ForgeDirection from) {
-        return 0;
-    }
-
-    @Method(modid = "CoFHCore")
-    public int getMaxEnergyStored(ForgeDirection from) {
-        return 0;
-    }
 }
