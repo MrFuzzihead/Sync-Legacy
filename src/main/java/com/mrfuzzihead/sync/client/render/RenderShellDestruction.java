@@ -17,8 +17,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.mrfuzzihead.sync.client.entity.EntityShellDestruction;
 import com.mrfuzzihead.sync.client.model.ModelPixel;
-
-import cpw.mods.fml.common.ObfuscationReflectionHelper;
+import com.mrfuzzihead.sync.mixins.ThreadDownloadImageDataAccessor;
 
 public class RenderShellDestruction extends Render {
 
@@ -44,10 +43,7 @@ public class RenderShellDestruction extends Render {
             if (obj instanceof ThreadDownloadImageData) {
                 try {
                     ThreadDownloadImageData imgDat = (ThreadDownloadImageData) obj;
-                    BufferedImage img = (BufferedImage) ObfuscationReflectionHelper.getPrivateValue(
-                        ThreadDownloadImageData.class,
-                        imgDat,
-                        new String[] { "bufferedImage", "bufferedImage" });
+                    BufferedImage img = ((ThreadDownloadImageDataAccessor) imgDat).getBufferedImage();
                     if (img != null) {
                         int[] imgId = new int[4];
                         skins = new BufferedImage[4];

@@ -75,7 +75,9 @@ fun jacocoClassDirs() = project.files(mainSourceSet.output.classesDirs).asFileTr
     // measuring them would only dilute the number.
     exclude(
         "com/mrfuzzihead/sync/Tags.class",
-        "com/mrfuzzihead/sync/client/**"
+        "com/mrfuzzihead/sync/client/**",
+        // Mixins are annotation-processed into the game class bytes; there is nothing executable to unit test.
+        "com/mrfuzzihead/sync/mixins/**"
     )
 }
 
