@@ -30,6 +30,7 @@ import org.apache.logging.log4j.Logger;
 
 import com.google.common.collect.UnmodifiableIterator;
 import com.mrfuzzihead.sync.api.SyncAPI;
+import com.mrfuzzihead.sync.common.Constants;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
@@ -64,8 +65,8 @@ import ichun.common.core.updateChecker.ModVersionInfo;
 import ichun.common.iChunUtil;
 
 @Mod(
-    modid = SyncConstants.MOD_ID,
-    name = SyncConstants.MOD_NAME,
+    modid = Constants.MOD_ID,
+    name = Constants.MOD_NAME,
     version = Tags.VERSION,
     dependencies = "required-after:iChunUtil@[4.0.0,);after:CoFHCore;after:Waila;after:Morph")
 public class Sync implements IConfigUser {
@@ -77,13 +78,13 @@ public class Sync implements IConfigUser {
     public static final String AE2_DUAL_VERTICAL_PAYLOAD = TileEntityDualVertical.class.getName();
     public static final String AE2_TREADMILL_PAYLOAD = TileEntityTreadmill.class.getName();
 
-    @Instance(SyncConstants.MOD_ID)
+    @Instance(Constants.MOD_ID)
     public static Sync instance;
     @SidedProxy(
         clientSide = "com.mrfuzzihead.sync.client.core.ClientProxy",
         serverSide = "com.mrfuzzihead.sync.common.core.CommonProxy")
     public static CommonProxy proxy;
-    public static Logger logger = LogManager.getLogger(SyncConstants.MOD_NAME);
+    public static Logger logger = LogManager.getLogger(Constants.MOD_NAME);
     public static EnumMap<Side, FMLEmbeddedChannel> channels;
     public static CreativeTabs creativeTabSync;
     public static Config config;
@@ -107,8 +108,8 @@ public class Sync implements IConfigUser {
     public void preLoad(FMLPreInitializationEvent event) {
         config = ConfigHandler.createConfig(
             event.getSuggestedConfigurationFile(),
-            SyncConstants.MOD_ID,
-            SyncConstants.MOD_NAME,
+            Constants.MOD_ID,
+            Constants.MOD_NAME,
             logger,
             instance);
         config.setCurrentCategory("gameplay", "sync.config.cat.gameplay.name", "sync.config.cat.gameplay.comment");
@@ -252,7 +253,7 @@ public class Sync implements IConfigUser {
         MinecraftForge.EVENT_BUS.register(handler);
         proxy.initMod();
         // Report the build's own version so the checker never drifts from Tags.VERSION.
-        ModVersionChecker.register_iChunMod(new ModVersionInfo(SyncConstants.MOD_NAME, "1.7.10", Tags.VERSION, false));
+        ModVersionChecker.register_iChunMod(new ModVersionInfo(Constants.MOD_NAME, "1.7.10", Tags.VERSION, false));
         FMLInterModComms.sendMessage("BackTools", "blacklist", new ItemStack(itemBlockPlacer, 1));
     }
 

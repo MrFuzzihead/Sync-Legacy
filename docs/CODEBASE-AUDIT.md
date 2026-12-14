@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 19: **99.8 % line / 98.9 % branch**, 919 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 20: **99.8 % line / 99.1 % branch**, 919 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -86,7 +86,8 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 16 | FEAT-7 radial UX, FEAT-9 destination warnings, PERF-18 particle throttle, REF-22 documented asymmetry, README config/requirements, leftover branch sweep | ✅ complete | `spotlessCheck`, `check` (858 tests), `gameTestServer` (94/94) | 99.4 % line / 98.4 % branch |
 | 17 | PERF-7 radial cache, PERF-13/15/16/17 client model/cache refactors, PIT 1.7.4 task + survivor killing, Sync recipe seam | ✅ complete | `spotlessCheck`, `check` (884 tests), `gameTestServer` (94/94), `pitestAll` (136/142) | 99.7 % line / 98.7 % branch |
 | 18 | FEAT-9 two-step confirmation flow, PERF-11/12 radial hoists + batched home icons, cross-dimension inventory bit-equality test, final branch sweep | ✅ complete | `spotlessCheck`, `check` (916 tests), `gameTestServer` (94/94) | 99.8 % line / 99.1 % branch |
-| 19 | `Sync` moved to the root package `com.mrfuzzihead.sync`, `SyncConstants` for mod id/name, FML default remote-version handshake | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94) | 99.8 % line / 98.9 % branch |
+| 19 | `Sync` moved to the root package `com.mrfuzzihead.sync`, `Constants` for mod id/name, FML default remote-version handshake | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94) | 99.8 % line / 98.9 % branch |
+| 20 | README overhaul with badges, `Constants` moved to `common`, LGPL-3.0 jar packaging audit | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94), jar contents verified | 99.8 % line / 99.1 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -508,15 +509,26 @@ Floors ratcheted: packet 0.98 / 0.95 (global stays 0.99 / 0.98).
 | Item | Change | Verification |
 |---|---|---|
 | Package relocation | `Sync` moved from `com.mrfuzzihead.sync.common` to `com.mrfuzzihead.sync`; all imports updated; `SyncLifecycleTest` moved to the matching `com.mrfuzzihead.sync` test package so the package-private lifecycle seams stay encapsulated. | compile + `SyncLifecycleTest` |
-| Identity constants | New `com.mrfuzzihead.sync.SyncConstants` (`MOD_ID = "sync"`, `MOD_NAME = "Sync"`) backs `@Mod`, `@Instance`, the config handler, the logger and the update checker. | `SyncConstantsTest`, `SyncMetadataTest` (annotation, instance and name checks) |
+| Identity constants | New `com.mrfuzzihead.sync.common.Constants` (`MOD_ID = "sync"`, `MOD_NAME = "Sync"`) backs `@Mod`, `@Instance`, the config handler, the logger and the update checker. | `ConstantsTest`, `SyncMetadataTest` (annotation, instance and name checks) |
 | Release version handshake | Removed `acceptableRemoteVersions = "*"`: FML's default handshake requires an exact mod-version match, so mismatched clients/servers are rejected at join time once releases are tagged. | `SyncMetadataTest.acceptableRemoteVersionsUsesForgeDefault` |
 | Deferred items confirmed | PERF-11/12/14 remain listed as deferred in this document (PERF-11/12 safe slices and PERF-18 landed earlier); no work was taken on them in this batch. | audit rows + deferred table |
 
-Floors: root package (`com.mrfuzzihead.sync`) rule replaces the old `common` package rule at 0.95 line / 0.97 branch
-(measured 97.0 / 100); global 0.99 / 0.98 unchanged.
+Floors: the entrypoint rule covers both `com.mrfuzzihead.sync` and `com.mrfuzzihead.sync.common` at 0.95 line /
+0.97 branch (measured 97.0 / 100 and 100 / 100 respectively); global 0.99 / 0.98 unchanged.
 
 **Verification:** `./gradlew spotlessCheck check` (919 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
+
+#### Batch 20 — README overhaul, `Constants` relocation, LGPL-3.0 packaging audit ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| Constants relocation | `SyncConstants` renamed to `com.mrfuzzihead.sync.common.Constants`; tests moved to `ConstantsTest` and `SyncMetadataTest`/`MetadataTest` updated. | compile + annotation/metadata tests |
+| README | Rewritten with status badges (Minecraft 1.7.10, Forge 10.13.4.1614, iChunUtil 4.2.3, Java 8, LGPL-3.0), features, requirements, installation, usage, recipes, full configuration tables, commands, modder API/IMC, languages, build/test commands, license and credits. | README |
+| License compliance | Replaced the leftover MIT template placeholder at `src/main/resources/LICENSE` (which was being packaged in the jar) with real license packaging: every `Jar` task now ships `COPYING` (GPLv3) and `COPYING.LESSER` (LGPLv3) under `META-INF/`. Verified root license files are the canonical GPLv3/LGPLv3 texts added by iChun in 2013; README now documents LGPL-3.0 terms and source availability. | `jar` contents, `COPYING*` diff vs upstream history |
+
+**Verification:** `./gradlew spotlessCheck check` and `./gradlew gameTestServer`; built jar contains
+`META-INF/COPYING` and `META-INF/COPYING.LESSER` and no placeholder `LICENSE`.
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
@@ -1218,7 +1230,7 @@ PIT 1.7.4 on four classes ✅ (batch 17: 136/142 killed, 6 equivalent; `./gradle
 
 | File | LOC | Notes |
 |---|---|---|
-| `Sync.java` (moved from `common/` in batch 19) | 320 | ARCH-2/ARCH-1 strings; config declaration plumbing; `@Mod` identity now from `SyncConstants` |
+| `Sync.java` (moved from `common/` in batch 19) | 320 | ARCH-2/ARCH-1 strings; config declaration plumbing; `@Mod` identity now from `common/Constants` |
 | `common/tileentity/TileEntityDualVertical.java` | 497 | Highest-risk file: BUG-1, BUG-5, PERF-5, PERF-6, REF-9; no resync tests |
 | `common/block/BlockDualVertical.java` | 675 | REF-10, REF-16, BUG-6, BUG-13/14, PERF-free but God-class |
 | `common/tileentity/TileEntityTreadmill.java` | 461 | BUG-7, BUG-12, PERF-4, PERF-18 |

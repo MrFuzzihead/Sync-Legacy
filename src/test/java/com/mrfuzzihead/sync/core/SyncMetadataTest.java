@@ -34,8 +34,8 @@ import org.junit.Before;
 import org.junit.Test;
 
 import com.mrfuzzihead.sync.Sync;
-import com.mrfuzzihead.sync.SyncConstants;
 import com.mrfuzzihead.sync.api.SyncAPI;
+import com.mrfuzzihead.sync.common.Constants;
 import com.mrfuzzihead.sync.common.core.MorphCompat;
 
 import cpw.mods.fml.common.Mod;
@@ -67,7 +67,7 @@ public class SyncMetadataTest {
 
         assertNotNull("@Mod must be present on Sync", mod);
         assertEquals("sync", mod.modid());
-        assertEquals(SyncConstants.MOD_ID, mod.modid());
+        assertEquals(Constants.MOD_ID, mod.modid());
     }
 
     @Test
@@ -77,7 +77,7 @@ public class SyncMetadataTest {
 
         assertNotNull("@Instance must be present on Sync.instance", instanceAnnotation);
         assertEquals("sync", instanceAnnotation.value());
-        assertEquals(SyncConstants.MOD_ID, instanceAnnotation.value());
+        assertEquals(Constants.MOD_ID, instanceAnnotation.value());
     }
 
     @Test
@@ -85,9 +85,9 @@ public class SyncMetadataTest {
         Mod mod = Sync.class.getAnnotation(Mod.class);
 
         assertNotNull("@Mod must be present on Sync", mod);
-        assertEquals(SyncConstants.MOD_NAME, mod.name());
-        assertEquals("Sync", SyncConstants.MOD_NAME);
-        assertEquals("sync", SyncConstants.MOD_ID);
+        assertEquals(Constants.MOD_NAME, mod.name());
+        assertEquals("Sync", Constants.MOD_NAME);
+        assertEquals("sync", Constants.MOD_ID);
     }
 
     @Test
@@ -248,7 +248,7 @@ public class SyncMetadataTest {
 
         assertTrue(
             "the update checker must report Tags.VERSION",
-            source.contains("new ModVersionInfo(SyncConstants.MOD_NAME, \"1.7.10\", Tags.VERSION, false)"));
+            source.contains("new ModVersionInfo(Constants.MOD_NAME, \"1.7.10\", Tags.VERSION, false)"));
         assertFalse("Sync must not hardcode the release version", source.contains("\"4.0.1\""));
     }
 

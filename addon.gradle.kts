@@ -12,6 +12,7 @@ import org.gradle.api.tasks.Copy
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
+import org.gradle.jvm.tasks.Jar
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JavaToolchainService
 import org.gradle.testing.jacoco.plugins.JacocoPluginExtension
@@ -292,7 +293,9 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             element = "PACKAGE"
             includes = listOf(
                 "com.mrfuzzihead.sync",
-                "com/mrfuzzihead/sync"
+                "com/mrfuzzihead/sync",
+                "com.mrfuzzihead.sync.common",
+                "com/mrfuzzihead/sync/common"
             )
             limit {
                 counter = "LINE"
@@ -549,4 +552,11 @@ tasks.register("gameTestServer") {
 
     // Archive logs and crash reports even when the run or the verification fails.
     finalizedBy(tasks.named("copyGameTestLogs"))
+}
+
+// LGPL-3.0 compliance: every jar (binary and sources) ships the LGPLv3 additional-permissions text and the GNU GPLv3
+// terms it incorporates, matching COPYING / COPYING.LESSER at the repository root.
+tasks.withType<Jar>().configureEach {
+    from(project.rootProject.file("COPYING")) { into("META-INF") }
+    from(project.rootProject.file("COPYING.LESSER")) { into("META-INF") }
 }
