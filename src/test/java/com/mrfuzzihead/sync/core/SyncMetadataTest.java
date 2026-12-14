@@ -7,9 +7,14 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -30,8 +35,10 @@ import org.junit.Test;
 
 import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.core.MorphCompat;
 
 import cpw.mods.fml.common.Mod;
+import cpw.mods.fml.common.Optional;
 
 /**
  * Pins the metadata that FML resolves by name at runtime: the modid, the {@code @Instance} name, and the IMC payloads
@@ -185,6 +192,37 @@ public class SyncMetadataTest {
             UnsupportedOperationException.class,
             () -> SyncAPI.registry()
                 .put(EntityPig.class, 99));
+    }
+
+    @Test
+    public void morphCompatMethodsAreOptional() throws Exception {
+        Method hasMorph = MorphCompat.class.getDeclaredMethod("hasMorph", String.class);
+        Method allowNextPlayerRender = MorphCompat.class.getDeclaredMethod("allowNextPlayerRender");
+
+        for (Method method : Arrays.asList(hasMorph, allowNextPlayerRender)) {
+            Optional.Method annotation = method.getAnnotation(Optional.Method.class);
+
+            assertNotNull(
+                method.getName() + " must carry @Optional.Method so FML strips it when Morph is absent",
+                annotation);
+            assertEquals("Morph", annotation.modid());
+        }
+    }
+
+    @Test
+    public void blockDualVerticalUsesTheOptionalMorphHelper() throws IOException {
+        String source = readSource("src/main/java/com/mrfuzzihead/sync/common/block/BlockDualVertical.java");
+
+        assertTrue(
+            "Morph calls must go through MorphCompat so @Optional.Method applies",
+            source.contains("MorphCompat.hasMorph("));
+        assertFalse("BlockDualVertical must not call morph.api.Api directly", source.contains("Api.hasMorph("));
+    }
+
+    private static String readSource(String path) throws IOException {
+        Path file = Paths.get(path);
+        assertTrue("source must exist: " + file.toAbsolutePath(), Files.isRegularFile(file));
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
     }
 
     /** Widens a class to the typed parameter so the player-rejection path can be exercised from a test. */

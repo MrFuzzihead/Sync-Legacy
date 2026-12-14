@@ -12,9 +12,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.BiConsumer;
 
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.passive.EntityPig;
+import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.management.ServerConfigurationManager;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
@@ -22,12 +31,17 @@ import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.ICrashCallable;
+import cpw.mods.fml.common.Loader;
 import ichun.common.core.config.Config;
 
 /**
@@ -357,6 +371,210 @@ public class TileEntityShellConstructorTest {
         assertEquals(0, bottom.getMaxEnergyStored(ForgeDirection.UP));
         assertTrue(bottom.canConnectEnergy(ForgeDirection.UP));
         assertFalse(top.canConnectEnergy(ForgeDirection.UP));
+    }
+
+    // ------------------------------------------------------------------ door animation
+
+    @Test
+    public void anOpenDoorRaisesItsTimerAndClampsAtForty() {
+        // A present entity keeps the door open, so the timer is the only thing under test here.
+        stubEntities(Collections.singletonList(mock(EntityPig.class)));
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.doorOpen = true;
+
+        tile.updateEntity();
+        assertEquals(1, tile.doorTime);
+
+        for (int i = 0; i < 40; i++) {
+            tile.updateEntity();
+        }
+        assertEquals("the door timer stops at its forty tick limit", 40, tile.doorTime);
+
+        for (int i = 0; i < 5; i++) {
+            tile.updateEntity();
+        }
+        assertEquals(40, tile.doorTime);
+    }
+
+    @Test
+    public void aFullyOpenDoorClosesWhenTheBoxIsEmpty() {
+        stubEntities(Collections.<Entity>emptyList());
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.doorOpen = true;
+        tile.doorTime = 40;
+
+        tile.updateEntity();
+
+        assertFalse("an empty two block box shuts the door", tile.doorOpen);
+        verify(this.world, times(1)).markBlockForUpdate(0, 64, 0);
+    }
+
+    @Test
+    public void aFullyOpenDoorStaysOpenWhileAnEntityIsInside() {
+        stubEntities(Collections.singletonList(mock(EntityPig.class)));
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.doorOpen = true;
+        tile.doorTime = 40;
+
+        tile.updateEntity();
+
+        assertTrue(tile.doorOpen);
+        verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    public void aClosingDoorCountsBackDown() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.doorTime = 12;
+
+        tile.updateEntity();
+        assertEquals(11, tile.doorTime);
+
+        tile.updateEntity();
+        assertEquals(10, tile.doorTime);
+    }
+
+    // ------------------------------------------------------------------ registration and mirroring
+
+    @Test
+    public void anUnregisteredNamedConstructorRegistersItself() {
+        // The suite keeps the real registry (no static ShellHandler mock in this class), cleared by setUp/tearDown.
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        assertFalse(ShellHandler.isShellAlreadyRegistered(tile));
+
+        tile.updateEntity();
+
+        assertTrue(ShellHandler.playerShells.containsEntry("Alice", tile));
+        assertTrue(ShellHandler.isShellAlreadyRegistered(tile));
+    }
+
+    @Test
+    public void theTopHalfMirrorsItsBottomHalf() {
+        TileEntityShellConstructor bottom = createTile(0, 64, 0);
+        bottom.constructionProgress = 123.0F;
+        bottom.doorOpen = true;
+        TileEntityShellConstructor top = createTile(0, 65, 0);
+        top.top = true;
+        top.pair = bottom;
+
+        top.updateEntity();
+
+        assertEquals(123.0F, top.constructionProgress, 0.0F);
+        assertTrue(top.doorOpen);
+    }
+
+    @Test
+    public void isPoweredFallsBackToThePlayerNameForALonelyTopHalf() {
+        TileEntityShellConstructor bottom = createTile(0, 64, 0);
+        bottom.setPlayerName("Alice");
+
+        TileEntityShellConstructor top = createTile(0, 65, 0);
+        top.top = true;
+        assertFalse("a top half without a pair is unpowered", top.isPowered());
+        top.setPlayerName("Alice");
+        assertTrue("a top half without a pair uses its own player name", top.isPowered());
+
+        top.pair = bottom;
+        assertTrue("a paired top half delegates to the bottom half", top.isPowered());
+
+        bottom.setPlayerName("");
+        assertFalse("the delegated answer is the bottom half's answer", top.isPowered());
+    }
+
+    // ------------------------------------------------------------------ power watcher
+
+    @Test
+    public void thePowerWatcherRefreshesTheOwnersShellList() {
+        withPowerWatcher((shellHandler, player) -> {
+            TileEntityShellConstructor tile = createTile(0, 64, 0);
+            tile.setPlayerName("Alice");
+            setPowReceived(tile, 40);
+
+            tile.updateEntity();
+
+            shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), times(1));
+            assertEquals(40.0F, tile.prevPower, 0.0F);
+        });
+    }
+
+    @Test
+    public void prevPowerIsRecordedOncePerChangeOnly() {
+        withPowerWatcher((shellHandler, player) -> {
+            TileEntityShellConstructor tile = createTile(0, 64, 0);
+            tile.setPlayerName("Alice");
+
+            setPowReceived(tile, 40);
+            tile.updateEntity();
+            assertEquals(40.0F, tile.prevPower, 0.0F);
+
+            setPowReceived(tile, 40);
+            tile.updateEntity();
+            assertEquals("stable power is not re-recorded", 40.0F, tile.prevPower, 0.0F);
+            shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), times(1));
+
+            setPowReceived(tile, 0);
+            tile.updateEntity();
+            assertEquals("a falling power level is recorded again", 0.0F, tile.prevPower, 0.0F);
+            shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true), times(2));
+        });
+    }
+
+    private void stubEntities(List<Entity> entities) {
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(entities);
+    }
+
+    /**
+     * Runs {@code body} with FML's server handler and the shell registry static-mocked, following the recipe in
+     * {@code ChunkLoadHandlerTest}: the loader singleton is seeded before the statics are installed and restored after.
+     */
+    private void withPowerWatcher(BiConsumer<MockedStatic<ShellHandler>, EntityPlayerMP> body) {
+        Object previousLoader = readStaticField(Loader.class, "instance");
+        writeStaticField(Loader.class, "instance", mockLoader());
+        try (MockedStatic<FMLCommonHandler> fml = Mockito.mockStatic(FMLCommonHandler.class);
+            MockedStatic<ShellHandler> shellHandler = Mockito.mockStatic(ShellHandler.class)) {
+            FMLCommonHandler handler = mock(FMLCommonHandler.class);
+            MinecraftServer server = mock(MinecraftServer.class);
+            ServerConfigurationManager manager = mock(ServerConfigurationManager.class);
+            EntityPlayerMP player = mock(EntityPlayerMP.class);
+            when(handler.getMinecraftServerInstance()).thenReturn(server);
+            when(server.getConfigurationManager()).thenReturn(manager);
+            when(manager.func_152612_a("Alice")).thenReturn(player);
+            fml.when(FMLCommonHandler::instance)
+                .thenReturn(handler);
+            // A tick that is a multiple of two hundred is the only tick the watcher looks at.
+            when(this.world.getWorldTime()).thenReturn(200L);
+
+            body.accept(shellHandler, player);
+        } finally {
+            writeStaticField(Loader.class, "instance", previousLoader);
+        }
+    }
+
+    private static Loader mockLoader() {
+        Loader loader = mock(Loader.class);
+        when(loader.getCallableCrashInformation()).thenReturn(mock(ICrashCallable.class));
+        return loader;
+    }
+
+    private static Object readStaticField(Class<?> owner, String name) {
+        try {
+            Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to read " + owner.getSimpleName() + "." + name, e);
+        }
+    }
+
+    private static void writeStaticField(Class<?> owner, String name, Object value) {
+        try {
+            Field field = owner.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(null, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to write " + owner.getSimpleName() + "." + name, e);
+        }
     }
 
     @Test

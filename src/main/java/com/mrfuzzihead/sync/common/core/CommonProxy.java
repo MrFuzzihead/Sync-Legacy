@@ -8,8 +8,8 @@ import com.mrfuzzihead.sync.client.core.TickHandlerClient;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.creativetab.CreativeTabSync;
-import com.mrfuzzihead.sync.common.item.ItemPlaceholder;
 import com.mrfuzzihead.sync.common.item.ItemSyncBlockPlacer;
+import com.mrfuzzihead.sync.common.item.ItemSyncCore;
 import com.mrfuzzihead.sync.common.packet.PacketClearShellList;
 import com.mrfuzzihead.sync.common.packet.PacketNBT;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
@@ -51,15 +51,15 @@ public class CommonProxy {
         Sync.itemBlockPlacer = new ItemSyncBlockPlacer().setFull3D()
             .setUnlocalizedName("Sync_BlockPlacer")
             .setCreativeTab(Sync.creativeTabSync);
-        Sync.itemPlaceholder = new ItemPlaceholder().setUnlocalizedName("Sync_SyncCore")
+        Sync.itemSyncCore = new ItemSyncCore().setUnlocalizedName("Sync_SyncCore")
             .setCreativeTab(Sync.creativeTabSync);
         GameRegistry.addRecipe(
             new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_SHELL_CONSTRUCTOR),
-            new Object[] { "OCO", "GGG", "ORO", 'O', Blocks.obsidian, 'C', Sync.itemPlaceholder, 'G', Blocks.glass_pane,
+            new Object[] { "OCO", "GGG", "ORO", 'O', Blocks.obsidian, 'C', Sync.itemSyncCore, 'G', Blocks.glass_pane,
                 'R', Items.redstone });
         GameRegistry.addRecipe(
             new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_SHELL_STORAGE),
-            new Object[] { "OCO", "GIG", "OPO", 'O', Blocks.obsidian, 'C', Sync.itemPlaceholder, 'G', Blocks.glass_pane,
+            new Object[] { "OCO", "GIG", "OPO", 'O', Blocks.obsidian, 'C', Sync.itemSyncCore, 'G', Blocks.glass_pane,
                 'R', Items.redstone, 'I', Blocks.iron_block, 'P', Blocks.heavy_weighted_pressure_plate });
         GameRegistry.addRecipe(
             new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_TREADMILL),
@@ -67,7 +67,7 @@ public class CommonProxy {
                 Blocks.iron_bars, 'D', Blocks.daylight_detector, 'R', Items.redstone });
         GameRegistry.registerBlock(Sync.blockDualVertical, BLOCK_NAME);
         GameRegistry.registerItem(Sync.itemBlockPlacer, ITEM_BLOCK_PLACER);
-        GameRegistry.registerItem(Sync.itemPlaceholder, ITEM_PLACEHOLDER);
+        GameRegistry.registerItem(Sync.itemSyncCore, ITEM_PLACEHOLDER);
         GameRegistry.registerTileEntity(TileEntityShellConstructor.class, TE_SHELL_CONSTRUCTOR);
         GameRegistry.registerTileEntity(TileEntityShellStorage.class, TE_SHELL_STORAGE);
         GameRegistry.registerTileEntity(TileEntityTreadmill.class, TE_TREADMILL);

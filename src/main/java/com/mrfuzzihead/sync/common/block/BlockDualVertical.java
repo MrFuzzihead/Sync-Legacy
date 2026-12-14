@@ -33,6 +33,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.core.MorphCompat;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerEnterStorage;
 import com.mrfuzzihead.sync.common.packet.PacketShellDeath;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
@@ -47,7 +48,6 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import ichun.common.core.EntityHelperBase;
 import ichun.common.core.network.PacketHandler;
-import morph.api.Api;
 
 public class BlockDualVertical extends BlockContainer {
 
@@ -138,7 +138,7 @@ public class BlockDualVertical extends BlockContainer {
                 TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) dualVertical;
                 if (shellConstructor.getPlayerName()
                     .equalsIgnoreCase("")) {
-                    if (Sync.hasMorphMod && Api.hasMorph(player.getCommandSenderName(), false)) {
+                    if (Sync.hasMorphMod && MorphCompat.hasMorph(player.getCommandSenderName())) {
                         player.addChatMessage(new ChatComponentTranslation("sync.isMorphed", new Object[0]));
                         return true;
                     }
@@ -328,7 +328,7 @@ public class BlockDualVertical extends BlockContainer {
                         double dist = MathHelper.sqrt_double(d3 * d3 + d4 * d4 + d5 * d5);
                         if (dist < 0.3 && shellStorage.isPowered()) {
                             EntityPlayer player = (EntityPlayer) entity;
-                            if (Sync.hasMorphMod && Api.hasMorph(player.getCommandSenderName(), false)) {
+                            if (Sync.hasMorphMod && MorphCompat.hasMorph(player.getCommandSenderName())) {
                                 player.addChatMessage(new ChatComponentTranslation("sync.isMorphed", new Object[0]));
                             } else {
                                 PacketHandler

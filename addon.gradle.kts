@@ -72,10 +72,16 @@ val coverageMinBranch = BigDecimal(
 
 fun jacocoClassDirs() = project.files(mainSourceSet.output.classesDirs).asFileTree.matching {
     // Generated version holder and the client rendering code are not meaningfully testable headless;
-    // measuring them would only dilute the number.
+    // measuring them would only dilute the number. The exclusion is deliberately narrow: client classes that only
+    // need a live game client (models, renderers, client entities and the two ticking/proxy entry points) are out,
+    // while the headless-testable helpers in the same package are measured.
     exclude(
         "com/mrfuzzihead/sync/Tags.class",
-        "com/mrfuzzihead/sync/client/**",
+        "com/mrfuzzihead/sync/client/model/**",
+        "com/mrfuzzihead/sync/client/render/**",
+        "com/mrfuzzihead/sync/client/entity/**",
+        "com/mrfuzzihead/sync/client/core/TickHandlerClient.class",
+        "com/mrfuzzihead/sync/client/core/ClientProxy.class",
         // Mixins are annotation-processed into the game class bytes; there is nothing executable to unit test.
         "com/mrfuzzihead/sync/mixins/**"
     )
@@ -137,12 +143,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.76")
+                minimum = BigDecimal("0.80")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.58")
+                minimum = BigDecimal("0.65")
             }
         }
         rule {
@@ -154,7 +160,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.67")
+                minimum = BigDecimal("0.69")
             }
         }
         rule {
@@ -178,12 +184,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.78")
+                minimum = BigDecimal("0.79")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.50")
+                minimum = BigDecimal("0.52")
             }
         }
         rule {
@@ -196,6 +202,52 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
                 counter = "LINE"
                 value = "COVEREDRATIO"
                 minimum = BigDecimal("0.97")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.client.integration",
+                "com/mrfuzzihead/sync/client/integration"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.75")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.85")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.client.core",
+                "com/mrfuzzihead/sync/client/core"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.92")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.78")
+            }
+        }
+        rule {
+            element = "PACKAGE"
+            includes = listOf(
+                "com.mrfuzzihead.sync.common.item",
+                "com/mrfuzzihead/sync/common/item"
+            )
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.90")
             }
         }
         rule {

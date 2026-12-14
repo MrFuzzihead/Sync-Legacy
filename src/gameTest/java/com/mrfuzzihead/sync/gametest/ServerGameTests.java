@@ -187,19 +187,19 @@ public final class ServerGameTests {
         // static field.
         Block shellBlock = GameRegistry.findBlock("sync", "Sync_ShellConstructor");
         Item blockPlacer = GameRegistry.findItem("sync", "Sync_BlockPlacer");
-        Item placeholder = GameRegistry.findItem("sync", "Sync_ItemPlaceholder");
+        Item syncCore = GameRegistry.findItem("sync", "Sync_ItemPlaceholder");
 
         check("block sync:Sync_ShellConstructor resolves", shellBlock != null);
         check("item sync:Sync_BlockPlacer resolves", blockPlacer != null);
-        check("item sync:Sync_ItemPlaceholder resolves", placeholder != null);
+        check("item sync:Sync_ItemPlaceholder resolves", syncCore != null);
 
         check("Sync.blockDualVertical is set", Sync.blockDualVertical != null);
         check("Sync.itemBlockPlacer is set", Sync.itemBlockPlacer != null);
-        check("Sync.itemPlaceholder is set", Sync.itemPlaceholder != null);
+        check("Sync.itemSyncCore is set", Sync.itemSyncCore != null);
 
         check("Sync.blockDualVertical matches the registry", Sync.blockDualVertical == shellBlock);
         check("Sync.itemBlockPlacer matches the registry", Sync.itemBlockPlacer == blockPlacer);
-        check("Sync.itemPlaceholder matches the registry", Sync.itemPlaceholder == placeholder);
+        check("Sync.itemSyncCore matches the registry", Sync.itemSyncCore == syncCore);
     }
 
     /**
@@ -279,35 +279,35 @@ public final class ServerGameTests {
     }
 
     private static void checkHardmodeRecipePath() {
-        if (Sync.itemPlaceholder == null) {
+        if (Sync.itemSyncCore == null) {
             check("hardmode recipe path runs", false);
             return;
         }
-        int placeholdersBefore;
+        int syncCoreRecipesBefore;
         try {
-            placeholdersBefore = countPlaceholderRecipes();
+            syncCoreRecipesBefore = countSyncCoreRecipes();
             Sync.mapHardmodeRecipe();
         } catch (Throwable t) {
             check("hardmode recipe path runs without throwing: " + t, false);
             return;
         }
         check("hardmode recipe path runs", true);
-        // The swap removes every placeholder recipe and adds exactly one, so the count must not grow and the
-        // placeholder must stay obtainable.
-        int placeholdersAfter = countPlaceholderRecipes();
+        // The swap removes every Sync Core recipe and adds exactly one, so the count must not grow and the
+        // ingredient must stay obtainable.
+        int syncCoreRecipesAfter = countSyncCoreRecipes();
         check(
-            "hardmode recipe path leaves exactly one placeholder recipe (had " + placeholdersBefore + ")",
-            placeholdersAfter == 1);
+            "hardmode recipe path leaves exactly one Sync Core recipe (had " + syncCoreRecipesBefore + ")",
+            syncCoreRecipesAfter == 1);
     }
 
     @SuppressWarnings("unchecked")
-    private static int countPlaceholderRecipes() {
+    private static int countSyncCoreRecipes() {
         List<IRecipe> recipes = CraftingManager.getInstance()
             .getRecipeList();
         int count = 0;
         for (IRecipe recipe : recipes) {
             ItemStack output = recipe.getRecipeOutput();
-            if (output != null && output.isItemEqual(new ItemStack(Sync.itemPlaceholder))) {
+            if (output != null && output.isItemEqual(new ItemStack(Sync.itemSyncCore))) {
                 count++;
             }
         }

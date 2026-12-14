@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -159,7 +160,7 @@ public class TileEntityShellStorageTest {
         assertEquals(0, tile.occupationTime);
         assertFalse(tile.syncing);
         assertNull(tile.playerInstance);
-        assertEquals("", tile.prevPlayerName);
+        assertEquals("", tile.renderedPlayerName);
     }
 
     @Test
@@ -252,7 +253,7 @@ public class TileEntityShellStorageTest {
         tile.syncing = true;
         tile.vacating = true;
         tile.playerInstance = mock(net.minecraft.entity.player.EntityPlayer.class);
-        tile.prevPlayerName = "Alice";
+        tile.renderedPlayerName = "Alice";
         tile.setPlayerName("Alice");
 
         tile.reset();
@@ -262,7 +263,7 @@ public class TileEntityShellStorageTest {
         assertFalse(tile.syncing);
         assertFalse(tile.vacating);
         assertNull(tile.playerInstance);
-        assertEquals("", tile.prevPlayerName);
+        assertEquals("", tile.renderedPlayerName);
         assertEquals("", tile.getPlayerName());
     }
 
@@ -431,6 +432,40 @@ public class TileEntityShellStorageTest {
     }
 
     @Test
+    public void occupationCompletionRegistersTheShellWhenPowered() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.syncing = true;
+        tile.occupationTime = 1;
+        tile.occupied = true;
+        tile.hasPower = true;
+        tile.setPlayerName(PLAYER_NAME);
+        setPowReceived(tile, 1000);
+        when(this.world.isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt())).thenReturn(true);
+
+        tile.updateEntity();
+
+        assertEquals("the occupation countdown finishes in one tick", 0, tile.occupationTime);
+        assertTrue("the completed occupant keeps the shell claimed", tile.occupied);
+        this.shellHandler.verify(() -> ShellHandler.addShell(PLAYER_NAME, tile, true));
+    }
+
+    @Test
+    public void occupationCompletionDoesNotRegisterWhenUnpowered() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.syncing = true;
+        tile.occupationTime = 1;
+        tile.occupied = true;
+        tile.hasPower = true;
+        tile.setPlayerName(PLAYER_NAME);
+        when(this.world.isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt())).thenReturn(false);
+
+        tile.updateEntity();
+
+        assertEquals("the occupation countdown still finishes", 0, tile.occupationTime);
+        this.shellHandler.verify(() -> ShellHandler.addShell(any(), any(), anyBoolean()), never());
+    }
+
+    @Test
     public void updateDeregistersWhenRedstoneIsCut() {
         TileEntityShellStorage tile = createIdleTile(4, 64, 4);
         tile.hasPower = true;
@@ -451,7 +486,7 @@ public class TileEntityShellStorageTest {
         TileEntityShellStorage bottom = createIdleTile(4, 64, 4);
         bottom.occupied = true;
         bottom.hasPower = false;
-        bottom.prevPlayerName = PLAYER_NAME;
+        bottom.renderedPlayerName = PLAYER_NAME;
         bottom.setPlayerName(PLAYER_NAME);
         bottom.occupationTime = 33;
         EntityPlayer occupant = mock(EntityPlayer.class);
@@ -467,7 +502,7 @@ public class TileEntityShellStorageTest {
         assertTrue(top.occupied);
         assertFalse(top.hasPower);
         assertSame(occupant, top.playerInstance);
-        assertEquals(PLAYER_NAME, top.prevPlayerName);
+        assertEquals(PLAYER_NAME, top.renderedPlayerName);
         assertEquals(PLAYER_NAME, top.getPlayerName());
         assertEquals("a non syncing half is not counted down", 33, top.occupationTime);
         this.shellHandler.verifyNoInteractions();

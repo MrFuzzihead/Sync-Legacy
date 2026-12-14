@@ -80,7 +80,7 @@ public class CommonProxyTest {
         Sync.creativeTabSync = null;
         Sync.blockDualVertical = null;
         Sync.itemBlockPlacer = null;
-        Sync.itemPlaceholder = null;
+        Sync.itemSyncCore = null;
         Sync.channels = null;
     }
 
@@ -109,13 +109,13 @@ public class CommonProxyTest {
                 .contains("Sync_BlockPlacer"));
         assertTrue(Sync.itemBlockPlacer.getHasSubtypes());
 
-        assertNotNull(Sync.itemPlaceholder);
+        assertNotNull(Sync.itemSyncCore);
         assertTrue(
-            Sync.itemPlaceholder.getUnlocalizedName()
+            Sync.itemSyncCore.getUnlocalizedName()
                 .contains("Sync_SyncCore"));
 
         assertSame(Sync.creativeTabSync, Sync.itemBlockPlacer.getCreativeTab());
-        assertSame(Sync.creativeTabSync, Sync.itemPlaceholder.getCreativeTab());
+        assertSame(Sync.creativeTabSync, Sync.itemSyncCore.getCreativeTab());
     }
 
     @Test
@@ -124,7 +124,7 @@ public class CommonProxyTest {
 
         gameRegistry.verify(() -> GameRegistry.registerBlock(Sync.blockDualVertical, "Sync_ShellConstructor"));
         gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemBlockPlacer, "Sync_BlockPlacer"));
-        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemPlaceholder, "Sync_ItemPlaceholder"));
+        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemSyncCore, "Sync_ItemPlaceholder"));
     }
 
     @Test
@@ -179,11 +179,11 @@ public class CommonProxyTest {
 
         assertSame(
             "the shell constructor recipe must consume the Sync core",
-            Sync.itemPlaceholder,
+            Sync.itemSyncCore,
             ingredientFor(recipes.get(0), 'C'));
         assertSame(
             "the shell storage recipe must consume the Sync core",
-            Sync.itemPlaceholder,
+            Sync.itemSyncCore,
             ingredientFor(recipes.get(1), 'C'));
     }
 
@@ -265,7 +265,7 @@ public class CommonProxyTest {
 
         gameRegistry.verify(() -> GameRegistry.registerBlock(Sync.blockDualVertical, CommonProxy.BLOCK_NAME));
         gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemBlockPlacer, CommonProxy.ITEM_BLOCK_PLACER));
-        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemPlaceholder, CommonProxy.ITEM_PLACEHOLDER));
+        gameRegistry.verify(() -> GameRegistry.registerItem(Sync.itemSyncCore, CommonProxy.ITEM_PLACEHOLDER));
         gameRegistry.verify(
             () -> GameRegistry.registerTileEntity(TileEntityShellConstructor.class, CommonProxy.TE_SHELL_CONSTRUCTOR));
         gameRegistry

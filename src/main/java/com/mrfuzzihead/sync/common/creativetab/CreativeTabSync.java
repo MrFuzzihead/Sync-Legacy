@@ -16,6 +16,6 @@ public class CreativeTabSync extends CreativeTabs {
 
     @SideOnly(Side.CLIENT)
     public Item getTabIconItem() {
-        return Sync.itemPlaceholder;
+        return Sync.itemSyncCore;
     }
 }

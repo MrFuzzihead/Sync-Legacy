@@ -91,7 +91,7 @@ public class Sync implements IConfigUser {
     public static Config config;
     public static Block blockDualVertical;
     public static Item itemBlockPlacer;
-    public static Item itemPlaceholder;
+    public static Item itemSyncCore;
     public static boolean hasMorphMod;
     public static boolean hasCoFHCore;
     public static final HashMap<Class<? extends EntityLiving>, Integer> treadmillEntityHashMap = new HashMap<>();
@@ -373,14 +373,14 @@ public class Sync implements IConfigUser {
             if (recipes.get(i) instanceof ShapedRecipes) {
                 ShapedRecipes recipe = (ShapedRecipes) recipes.get(i);
                 if (recipe.getRecipeOutput()
-                    .isItemEqual(new ItemStack(itemPlaceholder))) {
+                    .isItemEqual(new ItemStack(itemSyncCore))) {
                     recipes.remove(i);
                 }
             }
         }
 
         GameRegistry.addRecipe(
-            new ItemStack(itemPlaceholder),
+            new ItemStack(itemSyncCore),
             new Object[] { "DLD", "QEQ", "MRM", 'D', Blocks.daylight_detector, 'L', Blocks.lapis_block, 'Q',
                 Items.quartz, 'E', config.getSessionInt("hardMode") == 1 ? Blocks.beacon : Items.ender_pearl, 'M',
                 Items.emerald, 'R', Blocks.redstone_block });

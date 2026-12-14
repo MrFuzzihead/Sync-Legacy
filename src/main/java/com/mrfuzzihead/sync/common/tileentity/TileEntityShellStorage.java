@@ -21,17 +21,21 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
     public boolean syncing = false;
     public boolean hasPower = true;
     public EntityPlayer playerInstance = null;
-    public String prevPlayerName = "";
+    /**
+     * Last player name for which a preview player entity was built; used to detect a change, not necessarily the
+     * previous occupant.
+     */
+    public String renderedPlayerName = "";
     public int occupationTime = 0;
 
     @Override
     public void updateEntity() {
         if (this.resync && this.worldObj.isRemote
             && !this.playerName.equalsIgnoreCase("")
-            && !this.prevPlayerName.equals(this.playerName)
+            && !this.renderedPlayerName.equals(this.playerName)
             && this.syncing) {
             this.playerInstance = createPlayer(this.worldObj, this.playerName);
-            this.prevPlayerName = this.playerName;
+            this.renderedPlayerName = this.playerName;
             if (this.playerNBT.hasKey("Inventory")) {
                 this.playerInstance.readFromNBT(this.playerNBT);
             }
@@ -45,7 +49,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
             this.syncing = ss.syncing;
             this.hasPower = ss.hasPower;
             this.playerInstance = ss.playerInstance;
-            this.prevPlayerName = ss.prevPlayerName;
+            this.renderedPlayerName = ss.renderedPlayerName;
             this.occupationTime = ss.occupationTime;
         }
 
@@ -93,7 +97,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                     this.vacating = false;
                     this.occupied = false;
                     this.syncing = false;
-                    this.prevPlayerName = this.playerName = "";
+                    this.renderedPlayerName = this.playerName = "";
                     this.playerNBT = new NBTTagCompound();
                 } else if (!this.worldObj.isRemote && this.occupied
                     && this.isPowered()
@@ -182,7 +186,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
         this.vacating = false;
         this.occupied = false;
         this.occupationTime = 0;
-        this.prevPlayerName = "";
+        this.renderedPlayerName = "";
     }
 
     @Method(modid = "CoFHCore")

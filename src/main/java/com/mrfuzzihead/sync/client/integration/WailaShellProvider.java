@@ -12,6 +12,7 @@ import net.minecraft.world.World;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
@@ -80,6 +81,25 @@ public class WailaShellProvider implements IWailaDataProvider {
                         + (tileEntityShellStorage.isPowered() ? StatCollector.translateToLocal("gui.yes")
                             : StatCollector.translateToLocal("gui.no")));
             }
+
+            if (config.getConfig("sync.showstate")) {
+                String state;
+                if (tileEntityShellStorage.syncing) {
+                    state = StatCollector.translateToLocal("sync.waila.state.syncing");
+                } else if (tileEntityShellStorage.occupied) {
+                    state = StatCollector.translateToLocal("sync.waila.state.occupied");
+                } else {
+                    state = StatCollector.translateToLocal("sync.waila.state.idle");
+                }
+
+                // Only a live countdown is informative; 0 is the done tick and -10 is the settled state, so a fresh
+                // or idle unit would otherwise show a meaningless "(0)".
+                if (tileEntityShellStorage.resyncPlayer > TileEntityDualVertical.RESYNC_DONE) {
+                    state = state + " (" + tileEntityShellStorage.resyncPlayer + ")";
+                }
+
+                currenttip.add(StatCollector.translateToLocal("sync.waila.state") + ": " + state);
+            }
         } else if (accessor.getTileEntity() instanceof TileEntityTreadmill) {
             TileEntityTreadmill tileEntityTreadmill = (TileEntityTreadmill) accessor.getTileEntity();
             if (config.getConfig("sync.showentity")) {
@@ -119,5 +139,6 @@ public class WailaShellProvider implements IWailaDataProvider {
         registrar.addConfig("Sync", "sync.showactive", StatCollector.translateToLocal("sync.waila.showactive"));
         registrar
             .addConfig("Sync", "sync.showpower.output", StatCollector.translateToLocal("sync.waila.showpower.output"));
+        registrar.addConfig("Sync", "sync.showstate", StatCollector.translateToLocal("sync.waila.showstate"));
     }
 }

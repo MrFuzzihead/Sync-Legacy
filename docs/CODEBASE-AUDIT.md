@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 9: **81.4 % line / 64.2 % branch**, 457 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 10: **82.8 % line / 67.9 % branch**, 479 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -77,6 +77,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 7 | BUG-12/13/14, PERF-9/10, ARCH-3/4/5, FEAT-2/5, Sync lifecycle coverage | ✅ complete | `spotlessCheck`, `check` (436 tests), `gameTestServer` (79/79) | 80.4 % line / 63.2 % branch |
 | 8 | BUG-15, ARCH-7/8/10 (Waila half), ARCH-13/15, PERF-8 (caching), PERF-19, REF-20, wire-id and RF coverage | ✅ complete | `spotlessCheck`, `check` (453 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch |
 | 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (457 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
+| 10 | ARCH-10 (Morph), FEAT-8, REF-13 (codec purity), REF-21, REF-24, constructor/storage/WAILA coverage sweep | ✅ complete | `spotlessCheck`, `check` (479 tests), `gameTestServer` (79/79) | 82.8 % line / 67.9 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -333,18 +334,33 @@ logs `Not loading the following EARLY mixins: [ThreadDownloadImageDataAccessor]`
 client gate, and then boots the full game test. The accessor's *application* is client-side only, so it needs one
 manual `runClient` look at a shell destruction animation; no headless harness renders entities.
 
+#### Batch 10 — optional-dep guards, WAILA state, codec purity, renames, coverage sweep ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| ARCH-10 (Morph) | New `common/core/MorphCompat` with `@Optional.Method(modid = "Morph")` wrappers for `hasMorph` and `allowNextPlayerRender`; both `BlockDualVertical` sites and the TESR now call it and keep the `Sync.hasMorphMod` guard. No class-level `morph.api.Api` import, so absence of Morph cannot break class loading. | `morphCompatMethodsAreOptional` (annotation retention is RUNTIME), `blockDualVerticalUsesTheOptionalMorphHelper` |
+| FEAT-8 | WAILA storage tooltip gains a toggleable state line: `syncing`/`occupied`/`idle` plus the live `resyncPlayer` tick only while it is positive (a fresh or settled unit no longer shows a meaningless `(0)`); new `sync.showstate` toggle and five `en_US` keys. | 7 `WailaShellProviderTest` tests |
+| REF-13 (purity) | `PacketZoomCamera.readFrom` assigns only the packet fields; `execute` applies them to the client tick handler, sets `zoomTimer = 60`, and is inert for the server side or a missing tick handler. Wire format unchanged (22 bytes). | 6 rewritten/added `PacketZoomCameraTest` tests |
+| REF-21 | `ItemPlaceholder` → `ItemSyncCore`, `Sync.itemPlaceholder` → `Sync.itemSyncCore`; registry id `Sync_ItemPlaceholder`, unlocalized name `Sync_SyncCore` and lang keys untouched; game-test locals/recipe counter renamed for clarity. | `ItemSyncCoreTest` (unlocalized-name pin), renamed tests |
+| REF-24 | `TileEntityShellStorage.prevPlayerName` → `renderedPlayerName` with a javadoc; no NBT key or behaviour change. | existing mirror/reset tests updated |
+| Coverage sweep | Constructor door/shell-registration/power-watcher branches (+9 tests), storage occupation-completion branches (+2), WAILA provider tests (7), and the JaCoCo exclusion narrowed: only `client/model`, `client/render`, `client/entity`, `TickHandlerClient` and `ClientProxy` remain excluded, so `RadialMenuSelection` (94 %+) and the WAILA provider (79 %) are now measured. | 479 tests; `common/tileentity` 78.5 → 82.2 line / 67.3 branch; `client.integration` measured at 79.4 / 88.2 |
+
+Floors ratcheted: global 0.81 / 0.66; tileentity 0.80 / 0.65; packet branch 0.69; block 0.79 / 0.52; new
+`client.integration` 0.75 / 0.85, `client.core` 0.92 / 0.78, `common.item` 0.90.
+
+**Verification:** `./gradlew spotlessCheck check` (479 tests) and `./gradlew gameTestServer` (79/79,
+`SYNC_GAMETEST_OK`). Public identifiers touched: none — the two renames are Java-only.
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
 | REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
-| REF-13 — packet helper extraction | Wire-format risk (field order is frozen); the only safe part (moving `PacketZoomCamera` decode state) needs its own focused batch |
-| REF-21 — rename `ItemPlaceholder` to `ItemSyncCore` | Cosmetic; touches item identity, lang keys and recipes |
+| REF-13 remainder — `writePos`/`readPos` packet helpers | Wire-format risk (field order is frozen); the `PacketZoomCamera` purity part is done, the helper extraction is not worth the churn yet |
 | REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
 | ARCH-6 — persistent shell registry (`WorldSavedData`) | L-sized feature (batch 5 roadmap); unrelated to the batch-6 milestones |
 | PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
 | PERF-8 batching — one roster packet instead of one per shell | Needs a new packet discriminator and a client handler; the per-shell preview cache already removed the CPU cost |
-| ARCH-10 remainder — wrap Morph call sites in `@Optional.Method` helpers | Defensive only; the current boolean guard works because the call signatures use primitives |
 
 
 ---
@@ -636,7 +652,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 | REF-10 | **Move block game logic onto the tile entities** — `onBlockActivated` is 171 lines doing three unrelated jobs, `breakBlock` is 143 lines | `BlockDualVertical` has 34 `instanceof` checks and reaches into `latchedEnt` directly; one `getShellAt()` helper replaces 5 copies of the "look at `y±1` and cast" block | `BlockDualVerticalTest` (26 tests) retargets | L |
 | REF-11 | **Shared energy-handler base** for the three powered TEs (`receiveEnergy` differs only in the cap) | Three copies of `extractEnergy`/`getEnergyStored`/`getMaxEnergyStored`/`canConnectEnergy` | 2 test classes; keep `@Optional` annotations on the concrete classes | M |
 | REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | ✅ **Done (batch 6)** — `buildPixels(...)`; golden hash unchanged | S/M |
-| REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | all 10 packet tests + `CommonProxyTest:180` | M |
+| REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | ✅ **Partly done (batch 10)** — `PacketZoomCamera` decode is pure and applies state in `execute`; the `writePos`/`readPos` helper extraction is deferred (wire-order churn) | M |
 
 **Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. `acceptableRemoteVersions` does not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
 
@@ -655,10 +671,10 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 | ID | Item | Note |
 |---|---|---|
 | REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | ✅ **Renamed (batch 8)** to `client/integration/WailaShellProvider`; the IMC payload and its resolving test were updated atomically |
-| REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | Rename to `ItemSyncCore`; the item id string must stay |
+| REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | ✅ **Renamed (batch 10)** to `ItemSyncCore` / `Sync.itemSyncCore`; unlocalized name, registry id and lang key untouched |
 | REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | Either rename to `TileEntityShellBase` + a `Pairable` interface, or accept the asymmetry with a comment |
 | REF-23 | `ModelTreadmill.foorFront` | ✅ **Renamed (batch 3)** to `footFront` |
-| REF-24 | `TileEntityShellStorage.prevPlayerName` | It is a change-detection cache, not a previous player |
+| REF-24 | `TileEntityShellStorage.prevPlayerName` | ✅ **Renamed (batch 10)** to `renderedPlayerName` with a javadoc; no NBT key or behaviour change |
 
 ### 4.5 Anti-patterns worth one deliberate pass
 
@@ -717,7 +733,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 | ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | ✅ **Fixed (batch 8)** — order documented and pinned by a test | Medium |
 | ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | ✅ **Fixed (batch 8)** — constants with "do not rename" comments, values pinned by tests | Medium |
 | ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
-| ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | ✅ **Partly fixed (batch 8)** — `after:Morph` declared and Waila got `@Optional.Interface`; wrapping the Morph call sites in `@Optional.Method` helpers is deferred | Low |
+| ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | ✅ **Fixed (batches 8 + 10)** — `after:Morph`, Waila `@Optional.Interface`, and both Morph calls go through `MorphCompat` `@Optional.Method(modid = "Morph")` helpers | Low |
 
 **ARCH-6 is the largest single architectural gap** and the reason "extra life" cannot be trusted: the feature depends on a global map that is rebuilt by ticking tile entities and cleared on server stop. A per-dimension `WorldSavedData` (player, position, dimension, type, home flag, NBT `version` from day one) would make the registry authoritative, make death-time lookup independent of chunk loading, and make admin tooling possible. Effort L, and it is the prerequisite for FEAT-1.
 
@@ -754,7 +770,7 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
-| FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | The tooltip shows owner/progress but not the state that matters when a player is stuck | S |
+| FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | ✅ **Built (batch 10)** — a toggleable state line (syncing/occupied/idle + live countdown tick); owner and active already shown | S |
 | FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | Cross-dimension syncs into unloaded chunks are the documented cause of the "relog after syncing" warning | M |
 
 Not recommended: achievements, a GUI config screen (iChunUtil already provides one), or extra block variants. They add surface without retiring risk.
