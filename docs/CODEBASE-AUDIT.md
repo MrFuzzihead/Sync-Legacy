@@ -263,6 +263,18 @@ only when the baseline is green, and exits the JVM after the runner finishes. Th
 The harness run now takes about 5 seconds of simulated time on top of the synchronous checks; `gameTestVerify` reads
 only the current run's `latest.log` / `*-latest.log` and required `SYNC_GAMETEST_OK` in 79/79 checks.
 
+#### Deferred beyond batch 6 (explicitly out of scope for this goal)
+
+| Item | Why it was not done |
+|---|---|
+| REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
+| REF-13 — packet helper extraction | Wire-format risk (field order is frozen); the only safe part (moving `PacketZoomCamera` decode state) needs its own focused batch |
+| REF-20 — rename `HUDHandlerSync` to a Waila provider name | Cosmetic; must land atomically with the IMC payload constant and `SyncMetadataTest` |
+| REF-21 — rename `ItemPlaceholder` to `ItemSyncCore` | Cosmetic; touches item identity, lang keys and recipes |
+| REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
+| ARCH-6 — persistent shell registry (`WorldSavedData`) | L-sized feature (batch 5 roadmap); unrelated to the batch-6 milestones |
+| PERF-7…PERF-19 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
+
 
 ---
 
