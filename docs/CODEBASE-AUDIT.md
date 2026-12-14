@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 8: **81.4 % line / 64.2 % branch**, 453 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 9: **81.4 % line / 64.2 % branch**, 456 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -76,6 +76,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue ✅ | ✅ complete | `spotlessCheck`, `check` (407 tests), `gameTestServer` (79/79) | 77.8 % line / 61.0 % branch |
 | 7 | BUG-12/13/14, PERF-9/10, ARCH-3/4/5, FEAT-2/5, Sync lifecycle coverage | ✅ complete | `spotlessCheck`, `check` (436 tests), `gameTestServer` (79/79) | 80.4 % line / 63.2 % branch |
 | 8 | BUG-15, ARCH-7/8/10 (Waila half), ARCH-13/15, PERF-8 (caching), PERF-19, REF-20, wire-id and RF coverage | ✅ complete | `spotlessCheck`, `check` (453 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch |
+| 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (456 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
 
 
 ### Batch 1 — what actually changed
@@ -299,6 +300,36 @@ that stored it as `Map<Class, Integer>`.
 **Test-fixture note:** the preview tests register one throwaway item through the registry's raw path, because the
 headless item registry is empty and every serialized item would otherwise decode to null. The registry is global, so
 this is a deliberate, idempotent fixture rather than per-test state.
+
+#### Batch 9 — access transformers, reflection and ASM ✅
+
+Production inventory (`src/main/java`; test sources are covered separately):
+
+| Kind | Location | Use | Disposition |
+|---|---|---|---|
+| Access transformer | none — `accessTransformersFile =` is empty and there is no `*_at.cfg` | — | nothing to move |
+| ASM / coremod transformer | none — `coreModClass =`, no `objectweb.asm`, no `IFMLLoadingPlugin`, no `IClassTransformer` | — | nothing to move |
+| Reflection | `client/render/RenderShellDestruction` — `ObfuscationReflectionHelper.getPrivateValue(ThreadDownloadImageData, "bufferedImage")` | reads the downloaded skin image for the destruction re-stitch | **moved** to the mixin accessor `mixins/ThreadDownloadImageDataAccessor` |
+| Class lookup, not an encapsulation bypass | `common/Sync.registerTreadmillEntity` — `Class.forName` | resolves the documented IMC `classPath:power` string | exempt and documented; it cannot be a mixin |
+| Reflection in tests | ~20 suites plus `ModelStructureDump` | final-field injection, package-private seams, item/registry fixtures | exempt: test-only; `ReflectionPolicyTest` scans only `src/main/java` |
+
+Mixin infrastructure (mirrors `MrFuzzihead/FuzziTweaks`, simplified for one unconditional client accessor — no early
+phase, no `IMixins` enum, no coremod):
+
+| Piece | Value |
+|---|---|
+| `gradle.properties` | `usesMixins = true`, `mixinsPackage = mixins` (→ `com.mrfuzzihead.sync.mixins`) |
+| Config | `src/main/resources/mixins.sync.json` — `required`, `minVersion 0.8.5-GTNH`, `refmap mixins.sync.refmap.json`, `compatibilityLevel JAVA_8`, `client: ["ThreadDownloadImageDataAccessor"]` |
+| Mixin | `mixins/ThreadDownloadImageDataAccessor` — interface mixin, `@Mixin(ThreadDownloadImageData.class)`, `@Accessor("bufferedImage")` |
+| Refmap | generated and packaged: `bufferedImage → field_110560_d:Ljava/awt/image/BufferedImage;` (proves production name resolution) |
+| Bootstrap | jar manifest: `TweakClass: org.spongepowered.asm.launch.MixinTweaker`, `MixinConfigs: mixins.sync.json`, `FMLCorePluginContainsFMLMod: true` |
+| Coverage | `com/mrfuzzihead/sync/mixins/**` excluded from JaCoCo (annotation-processed, not executable) |
+| Guard | `ReflectionPolicyTest` — no reflection/ASM tokens in production sources, config packaged and lists the accessor, accessor targets `bufferedImage` |
+
+**Verification:** `./gradlew spotlessCheck check` (456 tests) and `./gradlew gameTestServer` (79/79) pass. The dedicated
+server proves UniMixins loads the config, the manifest bootstrap is correct and client-only mixins are skipped
+server-side. The accessor's *application* is client-side only, so it needs one manual `runClient` look at a shell
+destruction animation; no headless harness renders entities.
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
@@ -633,7 +664,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 - **`Sync.proxy.tickHandlerClient` reached 92 times across packages**, 17 of them from inside `TickHandlerClient` itself. That single static is why client state is untestable and why `PacketTestSupport` has to construct a real tick handler.
 - **`BlockDualVertical.renderPass` is a mutable static render channel** written by the TE and read by the TESR, and never reset between tests. Make it a TE field.
 - **`DamageSource.outOfWorld.damageType` string swapping** in three places (BUG-6). One `withDamageType(String, Runnable)` helper at minimum.
-- **Reflection where Forge has an API**: `ChunkLoadHandler:91-97` clears `Ticket.requestedChunks` to defeat chunk loading; `RenderShellDestruction` reflects `bufferedImage` to re-stitch skins (and then caches it forever). Both are 1.6-era habits.
+- **Reflection where Forge has an API**: ~~`ChunkLoadHandler:91-97` clears `Ticket.requestedChunks` to defeat chunk loading; `RenderShellDestruction` reflects `bufferedImage` to re-stitch skins.~~ Both are gone: the `ChunkLoadHandler` hack was deleted in batch 2, and the skin accessor became a mixin accessor in batch 9. `ReflectionPolicyTest` now fails the build if production sources reintroduce reflection or ASM.
 
 ---
 
