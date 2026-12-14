@@ -1,8 +1,11 @@
 package com.mrfuzzihead.sync.common;
 
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import net.minecraft.block.Block;
 import net.minecraft.creativetab.CreativeTabs;
@@ -96,6 +99,11 @@ public class Sync implements IConfigUser {
     public static boolean hasCoFHCore;
     public static final HashMap<Class<? extends EntityLiving>, Integer> treadmillEntityHashMap = new HashMap<>();
 
+    private static volatile String cachedDimensionBlacklistRaw;
+    private static volatile Set<Integer> cachedDimensionBlacklist = Collections.emptySet();
+    private static volatile String cachedTreadmillBlacklistRaw;
+    private static volatile Set<String> cachedTreadmillBlacklist = Collections.emptySet();
+
     public boolean onConfigChange(Config cfg, Property prop) {
         return true;
     }
@@ -179,6 +187,27 @@ public class Sync implements IConfigUser {
             true,
             false,
             true);
+        config.createStringProperty(
+            "dimensionBlacklist",
+            "sync.config.prop.dimensionBlacklist.name",
+            "sync.config.prop.dimensionBlacklist.comment",
+            true,
+            true,
+            "");
+        config.createStringProperty(
+            "treadmillBlacklist",
+            "sync.config.prop.treadmillBlacklist.name",
+            "sync.config.prop.treadmillBlacklist.comment",
+            true,
+            true,
+            "");
+        config.createIntBoolProperty(
+            "keepInventoryOnSync",
+            "sync.config.prop.keepInventoryOnSync.name",
+            "sync.config.prop.keepInventoryOnSync.comment",
+            true,
+            false,
+            false);
         config.createIntProperty(
             "hardcoreMode",
             "sync.config.prop.hardcoreMode.name",
@@ -225,6 +254,72 @@ public class Sync implements IConfigUser {
         // Report the build's own version so the checker never drifts from Tags.VERSION.
         ModVersionChecker.register_iChunMod(new ModVersionInfo("Sync", "1.7.10", Tags.VERSION, false));
         FMLInterModComms.sendMessage("BackTools", "blacklist", new ItemStack(itemBlockPlacer, 1));
+    }
+
+    /**
+     * Returns whether the given dimension id appears in the comma-separated {@code dimensionBlacklist}. The parsed set
+     * is cached against the raw config string, so a config change (or a test stub) takes effect on the next call.
+     */
+    public static boolean isDimensionBlacklisted(int dimension) {
+        Config cfg = config;
+        String raw = cfg == null ? null : cfg.getString("dimensionBlacklist");
+        Set<Integer> blacklist = cachedDimensionBlacklist;
+        if (raw == null ? cachedDimensionBlacklistRaw != null : !raw.equals(cachedDimensionBlacklistRaw)) {
+            Set<Integer> parsed = new HashSet<>();
+            if (raw != null) {
+                for (String token : raw.split(",")) {
+                    String trimmed = token.trim();
+                    if (trimmed.isEmpty()) {
+                        continue;
+                    }
+
+                    try {
+                        parsed.add(Integer.valueOf(trimmed));
+                    } catch (NumberFormatException ignored) {
+                        // Ignore non-numeric tokens rather than rejecting the whole list.
+                    }
+                }
+            }
+
+            cachedDimensionBlacklistRaw = raw;
+            cachedDimensionBlacklist = parsed;
+            blacklist = parsed;
+        }
+
+        return blacklist.contains(dimension);
+    }
+
+    /**
+     * Returns whether the given fully-qualified class name appears in the comma-separated {@code treadmillBlacklist}.
+     * The parsed set is cached against the raw config string, so a config change (or a test stub) takes effect on the
+     * next call.
+     */
+    public static boolean isTreadmillEntityBlacklisted(String className) {
+        Config cfg = config;
+        String raw = cfg == null ? null : cfg.getString("treadmillBlacklist");
+        Set<String> blacklist = cachedTreadmillBlacklist;
+        if (raw == null ? cachedTreadmillBlacklistRaw != null : !raw.equals(cachedTreadmillBlacklistRaw)) {
+            Set<String> parsed = new HashSet<>();
+            if (raw != null) {
+                for (String token : raw.split(",")) {
+                    String trimmed = token.trim();
+                    if (!trimmed.isEmpty()) {
+                        parsed.add(trimmed);
+                    }
+                }
+            }
+
+            cachedTreadmillBlacklistRaw = raw;
+            cachedTreadmillBlacklist = parsed;
+            blacklist = parsed;
+        }
+
+        return blacklist.contains(className);
+    }
+
+    /** Returns whether the target body keeps the inventory the player is carrying at sync time. */
+    public static boolean keepInventoryOnSync() {
+        return config != null && config.getInt("keepInventoryOnSync") == 1;
     }
 
     @EventHandler

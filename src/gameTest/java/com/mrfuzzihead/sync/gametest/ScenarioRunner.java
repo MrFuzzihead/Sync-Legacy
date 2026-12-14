@@ -19,6 +19,7 @@ import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
@@ -234,6 +235,7 @@ public final class ScenarioRunner {
                     world.setBlockToAir(x, y - 1, z);
                     world.setBlockToAir(x + 1, y - 1, z);
                 }
+                removeStoredRecords("GameTestOwner");
                 ShellHandler.clear();
             }
         });
@@ -314,6 +316,7 @@ public final class ScenarioRunner {
                     world.setBlockToAir(x, y + 1, z);
                     world.setBlockToAir(x, y - 1, z);
                 }
+                removeStoredRecords("GameTestPlayer");
                 ShellHandler.clear();
             }
         });
@@ -351,6 +354,15 @@ public final class ScenarioRunner {
                 // A named constructor registers as a chunk loader on its tick, which would force the chunk to stay
                 // loaded; release the ticket so the unload half of this scenario is possible.
                 ChunkLoadHandler.removeShellAsChunkloader(constructor);
+                ShellHandler.addShell("SaveTest", constructor, false);
+                List<ShellRegistryData.Record> stored = ShellHandler.storedShells("SaveTest");
+                check("the far constructor is recorded in the shell registry", stored.size() == 1);
+                if (stored.size() == 1) {
+                    ShellRegistryData.Record record = stored.get(0);
+                    check("the stored record has the constructor's x", record.x == 2000);
+                    check("the stored record has dimension 0", record.dimension == 0);
+                    check("the stored record is a constructor", "constructor".equals(record.type));
+                }
             }
         }));
 
@@ -375,6 +387,10 @@ public final class ScenarioRunner {
                     "the far chunk unloaded after the save",
                     !world.getChunkProvider()
                         .chunkExists(x >> 4, z >> 4));
+                check(
+                    "the stored record survives the chunk unload",
+                    ShellHandler.storedShells("SaveTest")
+                        .size() == 1);
             }
         }));
 
@@ -401,6 +417,26 @@ public final class ScenarioRunner {
             }
         }));
 
+        steps.add(at(10, new Runnable() {
+
+            @Override
+            public void run() {
+                WorldServer world = ServerGameTests.overworld();
+                TileEntity tile = world.getTileEntity(x, y, z);
+                boolean isConstructor = tile instanceof TileEntityShellConstructor;
+                check("the reloaded constructor is still present", isConstructor);
+                if (isConstructor) {
+                    check(
+                        "the reloaded constructor re-registered as a live shell",
+                        ShellHandler.isShellAlreadyRegistered((TileEntityShellConstructor) tile));
+                }
+                check(
+                    "re-registration does not duplicate the stored record",
+                    ShellHandler.storedShells("SaveTest")
+                        .size() == 1);
+            }
+        }));
+
         return new Scenario("chunk save, unload and reload", steps, new Runnable() {
 
             @Override
@@ -411,6 +447,7 @@ public final class ScenarioRunner {
                 world.setBlockToAir(x, y - 1, z);
                 world.getChunkProvider()
                     .saveChunks(false, null);
+                removeStoredRecords("SaveTest");
                 ShellHandler.clear();
             }
         });
@@ -536,12 +573,24 @@ public final class ScenarioRunner {
                     world.setBlockToAir(x, y - 1, z);
                     world.setBlockToAir(x + 1, y, z);
                 }
+                removeStoredRecords("DumpTest");
                 ShellHandler.clear();
             }
         });
     }
 
     // ------------------------------------------------------------------ plumbing
+
+    private static void removeStoredRecords(String playerName) {
+        if (ShellHandler.getRegistryData() == null) {
+            return;
+        }
+        for (ShellRegistryData.Record record : new ArrayList<>(ShellHandler.storedShells(playerName))) {
+            if (record != null) {
+                ShellHandler.removeStored(record);
+            }
+        }
+    }
 
     private static Step at(final int tick, final Runnable action) {
         return new Step() {

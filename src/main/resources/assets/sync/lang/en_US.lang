@@ -46,6 +46,9 @@ sync.config.prop.overrideDeathIfThereAreAvailableShells.name=Override Death If T
 sync.config.prop.prioritizeHomeShellOnDeath.name=Prioritize Home Shell On Death?
 sync.config.prop.crossDimensionalSyncingOnDeath.name=Cross Dimensional Syncing on Death
 sync.config.prop.allowChunkLoading.name=Allow Chunk Loading
+sync.config.prop.dimensionBlacklist.name=Dimension Blacklist
+sync.config.prop.treadmillBlacklist.name=Treadmill Entity Blacklist
+sync.config.prop.keepInventoryOnSync.name=Keep Inventory On Sync
 sync.config.prop.hardcoreMode.name=Hardcore Mode
 sync.config.prop.ratioRF.name=RF:PG Ratio
 sync.config.prop.showAllShellInfoInGui.name=Show All Shell Info In Gui
@@ -60,6 +63,9 @@ sync.config.prop.overrideDeathIfThereAreAvailableShells.comment=Allow overriding
 sync.config.prop.prioritizeHomeShellOnDeath.comment=Prioritize "Home" Shells when a player dies and resyncs?
 sync.config.prop.crossDimensionalSyncingOnDeath.comment=Allow cross dimensional syncing when a player dies and resyncs?
 sync.config.prop.allowChunkLoading.comment=Added by request, mod is made to chunkload shells. Untested, unsupported.\nCould crash your world fatally.\nDisable at own risk.
+sync.config.prop.dimensionBlacklist.comment=Comma-separated list of numeric dimension ids where shells cannot be synced to or from.\nExample: -1,1\nLeave empty to allow every dimension.
+sync.config.prop.treadmillBlacklist.comment=Comma-separated list of fully-qualified entity class names that cannot use treadmills.\nSubclasses of a listed class are also excluded.\nExample: net.minecraft.entity.passive.EntityPig
+sync.config.prop.keepInventoryOnSync.comment=Keep the inventory the player is carrying when syncing instead of restoring the shell's stored inventory.
 sync.config.prop.hardcoreMode.comment=Enable hardcore mode recipes?\n0 = No\n1 = Yes\n2 = Yes, but only on actual Hardcore mode.
 sync.config.prop.ratioRF.comment=Redstone Flux : Piggawatt ratio.\n1RF = <config>PG\nDefault is 1 RF creates 2 PG
 sync.config.prop.showAllShellInfoInGui.comment=Show info of all shells in the GUI?\n0 = No\n1 = Just the name will do\n2 = Yes, in all full blown glory!

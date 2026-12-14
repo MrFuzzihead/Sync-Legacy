@@ -28,9 +28,12 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
@@ -58,6 +61,7 @@ import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.shell.ShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
@@ -1072,6 +1076,204 @@ public class EventHandlerTest {
         when(shellWorld.getTileEntity(x, y, z)).thenReturn(dv);
         ShellHandler.playerShells.put(owner, dv);
         return dv;
+    }
+
+    // ------------------------------------------------------------------ restored persisted shells
+
+    private static WorldServer worldServer(int dimensionId) throws Exception {
+        WorldServer world = mock(WorldServer.class);
+        WorldProvider provider = mock(WorldProvider.class);
+        provider.dimensionId = dimensionId;
+        setField(World.class, world, "provider", provider);
+        return world;
+    }
+
+    private static TileEntityDualVertical mockRestoredShell(WorldServer restoredWorld, String owner, int x, int y,
+        int z) {
+        TileEntityDualVertical shell = mock(TileEntityDualVertical.class);
+        shell.xCoord = x;
+        shell.yCoord = y;
+        shell.zCoord = z;
+        when(shell.getWorldObj()).thenReturn(restoredWorld);
+        when(shell.getPlayerName()).thenReturn(owner);
+        when(restoredWorld.getTileEntity(x, y, z)).thenReturn(shell);
+        return shell;
+    }
+
+    private static ShellRegistryData.Record record(String owner, int dim, int x, int y, int z) {
+        return new ShellRegistryData.Record(owner, "Backup", "storage", dim, x, y, z, false);
+    }
+
+    @Test
+    public void aPersistedShellInAnUnloadedChunkIsRestoredOnDeath() throws Exception {
+        WorldServer restoredWorld = worldServer(0);
+        IChunkProvider chunkProvider = mock(IChunkProvider.class);
+        when(restoredWorld.getChunkProvider()).thenReturn(chunkProvider);
+        when(chunkProvider.chunkExists(0, 0)).thenReturn(false);
+        TileEntityDualVertical restored = mockRestoredShell(restoredWorld, "Alice", 10, 64, 10);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(restoredWorld);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            TileEntityDualVertical result = EventHandler.getClosestRespawnShell(player);
+
+            assertSame(restored, result);
+            verify(chunkProvider).loadChunk(0, 0);
+            shells.verify(() -> ShellHandler.addShell("Alice", restored, true));
+        }
+    }
+
+    @Test
+    public void aPersistedShellInALoadedChunkIsRestoredWithoutLoadingIt() throws Exception {
+        WorldServer restoredWorld = worldServer(0);
+        IChunkProvider chunkProvider = mock(IChunkProvider.class);
+        when(restoredWorld.getChunkProvider()).thenReturn(chunkProvider);
+        when(chunkProvider.chunkExists(0, 0)).thenReturn(true);
+        TileEntityDualVertical restored = mockRestoredShell(restoredWorld, "Alice", 10, 64, 10);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(restoredWorld);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertSame(restored, EventHandler.getClosestRespawnShell(player));
+            verify(chunkProvider, never()).loadChunk(0, 0);
+        }
+    }
+
+    @Test
+    public void aPersistedShellInAnUnloadedDimensionIsSkipped() throws Exception {
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(null);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertNull(EventHandler.getClosestRespawnShell(player));
+            shells.verify(() -> ShellHandler.addShell(any(), any(), anyBoolean()), never());
+        }
+    }
+
+    @Test
+    public void aPersistedShellWhoseBlockIsGoneIsSkipped() throws Exception {
+        WorldServer restoredWorld = worldServer(0);
+        IChunkProvider chunkProvider = mock(IChunkProvider.class);
+        when(restoredWorld.getChunkProvider()).thenReturn(chunkProvider);
+        when(chunkProvider.chunkExists(0, 0)).thenReturn(true);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(restoredWorld);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertNull(EventHandler.getClosestRespawnShell(player));
+        }
+    }
+
+    @Test
+    public void aPersistedShellNowOwnedBySomeoneElseIsSkipped() throws Exception {
+        WorldServer restoredWorld = worldServer(0);
+        IChunkProvider chunkProvider = mock(IChunkProvider.class);
+        when(restoredWorld.getChunkProvider()).thenReturn(chunkProvider);
+        when(chunkProvider.chunkExists(0, 0)).thenReturn(true);
+        mockRestoredShell(restoredWorld, "Bob", 10, 64, 10);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(restoredWorld);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertNull(EventHandler.getClosestRespawnShell(player));
+        }
+    }
+
+    @Test
+    public void aPersistedShellInABlacklistedDimensionIsNotRestored() throws Exception {
+        when(config.getString("dimensionBlacklist")).thenReturn("0");
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertNull(EventHandler.getClosestRespawnShell(player));
+            dimensionManager.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    public void aLiveShellInABlacklistedDimensionIsNotChosenOnDeath() throws Exception {
+        when(config.getString("dimensionBlacklist")).thenReturn("0");
+        storage(world, 10, 64, 10, "Alice", false);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertNull(EventHandler.getClosestRespawnShell(player));
+            dimensionManager.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    public void aPersistedShellThatIsAlreadyLiveIsNotRestoredAgain() throws Exception {
+        TileEntityDualVertical live = storage(world, 10, 64, 10, "Alice", false);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertSame(live, EventHandler.getClosestRespawnShell(player));
+            dimensionManager.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    public void aPersistedRecordOnATopHalfResolvesToTheBottomHalf() throws Exception {
+        WorldServer restoredWorld = worldServer(0);
+        IChunkProvider chunkProvider = mock(IChunkProvider.class);
+        when(restoredWorld.getChunkProvider()).thenReturn(chunkProvider);
+        when(chunkProvider.chunkExists(0, 0)).thenReturn(true);
+
+        TileEntityDualVertical bottom = mockRestoredShell(restoredWorld, "Alice", 10, 64, 10);
+        TileEntityDualVertical top = mock(TileEntityDualVertical.class);
+        top.top = true;
+        top.pair = bottom;
+        top.xCoord = 10;
+        top.yCoord = 65;
+        top.zCoord = 10;
+        when(top.getWorldObj()).thenReturn(restoredWorld);
+        when(restoredWorld.getTileEntity(10, 64, 10)).thenReturn(top);
+        when(bottom.getWorldObj()).thenReturn(restoredWorld);
+
+        try (MockedStatic<DimensionManager> dimensionManager = Mockito.mockStatic(DimensionManager.class)) {
+            dimensionManager.when(() -> DimensionManager.getWorld(0))
+                .thenReturn(restoredWorld);
+            shells.when(() -> ShellHandler.storedShells("Alice"))
+                .thenReturn(java.util.Collections.singletonList(record("Alice", 0, 10, 64, 10)));
+
+            EntityPlayerMP player = player("Alice", new NBTTagCompound(), 1.0D, 64.0D, 1.0D, 0, world);
+
+            assertSame(bottom, EventHandler.getClosestRespawnShell(player));
+        }
     }
 
     private static void setField(Class<?> owner, Object target, String name, Object value) throws Exception {

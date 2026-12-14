@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 11: **84.3 % line / 69.4 % branch**, 531 unit tests, 86 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 12: **87.8 % line / 71.0 % branch**, 564 unit tests, 94 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -79,6 +79,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (457 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
 | 10 | ARCH-10 (Morph), FEAT-8, REF-13 (codec purity), REF-21, REF-24, constructor/storage/WAILA coverage sweep | ✅ complete | `spotlessCheck`, `check` (479 tests), `gameTestServer` (79/79) | 82.8 % line / 67.9 % branch |
 | 11 | ARCH-6/FEAT-1 persistent shell registry, ARCH-16, FEAT-4, packet codec property/fuzz sweep, block/TE branch sweep | ✅ complete | `spotlessCheck`, `check` (531 tests), `gameTestServer` (86/86) | 84.3 % line / 69.4 % branch |
+| 12 | ARCH-6 respawn fallback (restore persisted shells from unloaded chunks), FEAT-3 config options (dimension blacklist, treadmill blacklist, keep inventory), packet client-handler tests, `Sync.preLoad`/`load` coverage, gameTest registry persistence | ✅ complete | `spotlessCheck`, `check` (564 tests), `gameTestServer` (94/94) | 87.8 % line / 71.0 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -374,6 +375,25 @@ slack after the new command/event code. Shell package 97.3 / 86.0 against its 0.
 `SYNC_GAMETEST_OK`); the in-game run asserts the registry is installed on world load, records a placed shell, survives
 an NBT round trip and forgets it on removal.
 
+#### Batch 12 — respawn fallback, pack config options, client-handler and lifecycle coverage ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| ARCH-6 respawn fallback | `EventHandler.getClosestRespawnShell` now also walks the persisted registry: for each record not matched by a live shell it loads the chunk (only when `chunkExists` is false), re-registers the live unit via `ShellHandler.addShell`, resolves a top-half record to its bottom half, and rejects records whose block is gone or owned by someone else. `DimensionManager.getWorld(dim) == null` skips the record rather than forcing a dimension load. | 7 new `EventHandlerTest` cases (unloaded chunk loaded, loaded chunk not reloaded, unloaded dimension skipped, missing block, changed owner, already-live not duplicated, top-half resolution, blacklisted dimension) |
+| FEAT-3 config | `Sync.preLoad` gains `dimensionBlacklist`, `treadmillBlacklist` and `keepInventoryOnSync` (gameplay category, en_US names/comments). `Sync.isDimensionBlacklisted`/`isTreadmillEntityBlacklisted` cache the parsed comma lists keyed by the raw config string; `SyncAPI.powerFor` rejects a class (or subclass) on the treadmill list; `PacketSyncRequest` rejects requests to or from blacklisted dimensions; `TileEntityDualVertical.onResyncSnapshot` copies the carried inventory and hotbar slot into the snapshot when enabled. | `ConfigOptionsTest`, `PacketSyncRequestTest` blacklist cases, `TileEntityDualVerticalResyncTest` keep-inventory cases |
+| Packet client handlers | New `PacketClientHandlerTest`: `PacketClearShellList`, `PacketPlayerEnterStorage` (storage and non-storage), `PacketNBT` (alive/not alive), `PacketPlayerDeath` (anim and absent player), `PacketShellState` remove. `Minecraft` is mocked statically; the test runtime now pins LWJGL 2.9.4 from `libraries.minecraft.net` so `Minecraft` can initialize headless. | 8 tests; `common.packet` 81.1 → 92.3 line / 70.0 → 81.6 branch |
+| `Sync` lifecycle | `SyncLifecycleTest` covers `preLoad` on server and client (`ConfigHandler.createConfig`, properties, keybinds, both bus registrations, BackTools IMC), `load` (tick handlers, chunk callback, AE2/Waila IMC, treadmill defaults) and `serverStopped` detaching the registry data. | `common/Sync` 47 → 83 line |
+| In-game registry persistence | The chunk save/unload/reload scenario now registers the constructor, asserts the persisted record exists while the chunk is unloaded, asserts re-registration on reload upserts without duplicating, and removes stored records in every scenario's cleanup. | `gameTestServer` 86 → 94/94 (`SYNC_GAMETEST_OK`) |
+
+**Note:** the client-handler tests needed LWJGL on the test runtime classpath. `Minecraft.<clinit>` builds
+`org.lwjgl.opengl.DisplayMode` constants; without the core LWJGL jar the class cannot initialize in a plain JVM.
+
+Floors ratcheted: global 0.86 / 0.70; packet 0.90 line / 0.79 branch; `common.core` 0.88; block branch 0.57; the
+mod entrypoint package 0.80 line / 0.77 branch (was 0.42 line only).
+
+**Verification:** `./gradlew spotlessCheck check` (564 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
@@ -381,7 +401,6 @@ an NBT round trip and forgets it on removal.
 | REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
 | REF-13 remainder — `writePos`/`readPos` packet helpers | Wire-format risk (field order is frozen); the `PacketZoomCamera` purity part is done, the helper extraction is not worth the churn yet |
 | REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
-| ARCH-6 respawn fallback — choose a persisted shell whose chunk is unloaded on death | Would require a chunk load (or a synthetic spawn) during the death path; the registry now records and repairs those shells, but selection still uses live ones |
 | PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
 | PERF-8 batching — one roster packet instead of one per shell | Needs a new packet discriminator and a client handler; the per-shell preview cache already removed the CPU cost |
 
@@ -752,7 +771,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 
 | ID | Finding | Severity |
 |---|---|---|
-| ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | ✅ **Fixed (batch 11)** — versioned `ShellRegistryData` in the overworld `MapStorage`, recorded on add/remove, loaded on world load; `/sync list` shows unloaded shells and `/sync reset` repairs them offline. Death-respawn still chooses only live shells (loading a chunk on death is deferred) | High |
+| ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | ✅ **Fixed (batch 11 + 12)** — versioned `ShellRegistryData` in the overworld `MapStorage`, recorded on add/remove, loaded on world load; `/sync list` shows unloaded shells and `/sync reset` repairs them offline. `getClosestRespawnShell` now restores persisted shells whose chunk is unloaded (loads that chunk, re-registers the live unit, rejects records whose block is gone or changed owner) and honors the dimension blacklist; unloaded worlds are skipped rather than loaded | High |
 | ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | ✅ **Fixed (batch 8)** — order documented and pinned by a test | Medium |
 | ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | ✅ **Fixed (batch 8)** — constants with "do not rename" comments, values pinned by tests | Medium |
 | ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
@@ -786,9 +805,9 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 
 | ID | Feature | Problem it solves | Effort |
 |---|---|---|---|
-| FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | ✅ **Built (batch 11)** — records survive restarts, unloaded chunks stay visible, offline reset works; death-time selection of an unloaded shell is deferred | L |
+| FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | ✅ **Built (batch 11 + 12)** — records survive restarts, unloaded chunks stay visible, offline reset works, and death-time selection restores an unloaded shell | L |
 | FEAT-2 | **Admin tooling**: `/sync list <player>`, `/sync reset <player>`, `/sync free` | Today `/sync clear` cannot fix a shell stuck mid-sync, cannot act on an offline player, and leaves the TE's `syncing`/`occupied` flags set (the only escape from SEC-3's limbo bug) | ✅ **Built (batch 7)** — list and reset, perm 4, offline-safe | M |
-| FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | The three questions every pack dev asks: "can I ban shells from the Nether?", "can I turn pigs off?", "can my inventory come with me?" | M |
+| FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | ✅ **Built (batch 12)** — comma-separated dimension ids and FQCN treadmill classes (subclasses included), `keepInventoryOnSync`; server-authoritative reads in `PacketSyncRequest`, `SyncAPI.powerFor`, the respawn selection and `onResyncSnapshot` | M |
 | FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | ✅ **Built (batches 7 + 11)** — typed API plus package javadoc and a README pointer | S |
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |

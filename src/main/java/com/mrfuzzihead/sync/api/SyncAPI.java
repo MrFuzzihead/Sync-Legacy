@@ -56,6 +56,10 @@ public final class SyncAPI {
     public static Integer powerFor(Class<?> entityClass) {
         Class<?> current = entityClass;
         while (current != null && current != Object.class) {
+            if (Sync.isTreadmillEntityBlacklisted(current.getName())) {
+                return null;
+            }
+
             Integer power = Sync.treadmillEntityHashMap.get(current);
             if (power != null) {
                 return power;

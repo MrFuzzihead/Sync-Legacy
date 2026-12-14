@@ -20,6 +20,7 @@ import java.util.List;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.InventoryEnderChest;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -325,6 +326,74 @@ public class TileEntityDualVerticalResyncTest {
             .transferPlayerToDimension(any(EntityPlayerMP.class), anyInt(), any(Teleporter.class));
     }
 
+    @Test
+    public void keepInventoryOnSyncCarriesThePlayerInventoryIntoTheSnapshot() {
+        when(this.config.getInt("keepInventoryOnSync")).thenReturn(1);
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        tile.setPlayerNBT(snapshotTag());
+        prepareSnapshotRestore();
+
+        InventoryPlayer inventory = mock(InventoryPlayer.class);
+        inventory.currentItem = 4;
+        NBTTagList carried = new NBTTagList();
+        NBTTagCompound carriedEntry = new NBTTagCompound();
+        carriedEntry.setString("Carried", "kept");
+        carried.appendTag(carriedEntry);
+        when(inventory.writeToNBT(any(NBTTagList.class))).thenReturn(carried);
+        setFinalField(EntityPlayer.class, this.player, "inventory", inventory);
+
+        tile.updateEntity();
+
+        assertSame(
+            "the carried inventory replaces the shell snapshot",
+            carried,
+            tile.getPlayerNBT()
+                .getTag("Inventory"));
+        assertEquals(
+            4,
+            tile.getPlayerNBT()
+                .getInteger("SelectedItemSlot"));
+        ArgumentCaptor<NBTTagCompound> readTag = ArgumentCaptor.forClass(NBTTagCompound.class);
+        verify(this.player).readFromNBT(readTag.capture());
+        assertSame(
+            carried,
+            readTag.getValue()
+                .getTag("Inventory"));
+        assertEquals(
+            4,
+            readTag.getValue()
+                .getInteger("SelectedItemSlot"));
+    }
+
+    @Test
+    public void keepInventoryOnSyncDisabledLeavesTheSnapshotUntouched() {
+        when(this.config.getInt("keepInventoryOnSync")).thenReturn(0);
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        NBTTagCompound snapshot = snapshotTag();
+        NBTTagCompound originalInventory = (NBTTagCompound) snapshot.getTag("Inventory");
+        tile.setPlayerNBT(snapshot);
+        prepareSnapshotRestore();
+
+        InventoryPlayer inventory = mock(InventoryPlayer.class);
+        inventory.currentItem = 4;
+        setFinalField(EntityPlayer.class, this.player, "inventory", inventory);
+
+        tile.updateEntity();
+
+        assertSame(
+            "a disabled option must leave the stored inventory alone",
+            originalInventory,
+            tile.getPlayerNBT()
+                .getTag("Inventory"));
+        assertEquals(
+            0,
+            tile.getPlayerNBT()
+                .getInteger("SelectedItemSlot"));
+        verify(inventory, never()).writeToNBT(any(NBTTagList.class));
+    }
+
     // ------------------------------------------------------------------ tick 25
 
     @Test
@@ -402,6 +471,16 @@ public class TileEntityDualVerticalResyncTest {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** Supplies the mocks the tick-30 snapshot restore touches before {@code readFromNBT}. */
+    private void prepareSnapshotRestore() {
+        when(this.player.getEntityData()).thenReturn(new NBTTagCompound());
+        InventoryEnderChest enderChest = mock(InventoryEnderChest.class);
+        when(enderChest.saveInventoryToNBT()).thenReturn(new NBTTagList());
+        when(this.player.getInventoryEnderChest()).thenReturn(enderChest);
+        setFinalField(EntityPlayerMP.class, this.player, "theItemInWorldManager", mock(ItemInWorldManager.class));
+        when(this.player.theItemInWorldManager.getGameType()).thenReturn(GameType.CREATIVE);
+    }
 
     private TestDualVertical createTile(TestDualVertical tile, int face) {
         tile.setWorldObj(this.world);

@@ -1,24 +1,38 @@
 package com.mrfuzzihead.sync.common;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+import net.minecraft.entity.passive.EntityPig;
+import net.minecraft.entity.passive.EntityWolf;
+import net.minecraft.item.Item;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.common.DimensionManager;
+import net.minecraftforge.common.ForgeChunkManager;
 import net.minecraftforge.common.ForgeChunkManager.Ticket;
+import net.minecraftforge.common.MinecraftForge;
 
 import org.apache.logging.log4j.Logger;
 import org.junit.After;
@@ -31,13 +45,26 @@ import org.mockito.Mockito;
 
 import com.google.common.collect.ImmutableList;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
+import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 
+import cpw.mods.fml.common.FMLCommonHandler;
+import cpw.mods.fml.common.ICrashCallable;
+import cpw.mods.fml.common.Loader;
+import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCEvent;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCMessage;
+import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.eventhandler.EventBus;
+import cpw.mods.fml.relauncher.Side;
+import ichun.client.keybind.KeyBind;
 import ichun.common.core.config.Config;
+import ichun.common.core.config.ConfigHandler;
+import ichun.common.core.updateChecker.ModVersionChecker;
+import ichun.common.iChunUtil;
 
 /**
  * Lifecycle coverage for {@link Sync}: the hardcore-mode session mapping written by {@code serverStarted}, the
@@ -54,11 +81,21 @@ public class SyncLifecycleTest {
     private Config config;
     private Config originalConfig;
     private Logger originalLogger;
+    private CommonProxy originalProxy;
+    private Item originalItemBlockPlacer;
+    private HashMap<Class<? extends net.minecraft.entity.EntityLiving>, Integer> originalTreadmillMap;
+    private boolean originalHasMorphMod;
+    private boolean originalHasCoFHCore;
 
     @Before
     public void setUp() {
         originalConfig = Sync.config;
         originalLogger = Sync.logger;
+        originalProxy = Sync.proxy;
+        originalItemBlockPlacer = Sync.itemBlockPlacer;
+        originalTreadmillMap = new HashMap<>(Sync.treadmillEntityHashMap);
+        originalHasMorphMod = Sync.hasMorphMod;
+        originalHasCoFHCore = Sync.hasCoFHCore;
 
         dimensionManager = Mockito.mockStatic(DimensionManager.class);
 
@@ -78,9 +115,16 @@ public class SyncLifecycleTest {
         ShellHandler.syncInProgress.clear();
         ChunkLoadHandler.shellTickets.clear();
         ServerTaskQueue.clear();
+        ShellHandler.setRegistryData(null);
 
         Sync.config = originalConfig;
         Sync.logger = originalLogger;
+        Sync.proxy = originalProxy;
+        Sync.itemBlockPlacer = originalItemBlockPlacer;
+        Sync.treadmillEntityHashMap.clear();
+        Sync.treadmillEntityHashMap.putAll(originalTreadmillMap);
+        Sync.hasMorphMod = originalHasMorphMod;
+        Sync.hasCoFHCore = originalHasCoFHCore;
 
         dimensionManager.close();
     }
@@ -158,6 +202,200 @@ public class SyncLifecycleTest {
         assertEquals(0, ServerTaskQueue.size());
     }
 
+    @Test
+    public void serverStoppedDetachesThePersistentRegistry() {
+        ShellHandler.setRegistryData(new ShellRegistryData());
+
+        new Sync().serverStopped(null);
+
+        assertNull(ShellHandler.getRegistryData());
+        assertTrue(ShellHandler.playerShells.isEmpty());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+        assertTrue(ChunkLoadHandler.shellTickets.isEmpty());
+        assertEquals(0, ServerTaskQueue.size());
+    }
+
+    // ------------------------------------------------------------------ preLoad
+
+    @Test
+    public void preLoadCreatesTheConfigAndRegistersTheEventHandler() throws Exception {
+        seedLoaderInstance();
+
+        EventBus forgeBus = mock(EventBus.class);
+        EventBus fmlBus = mock(EventBus.class);
+        FMLCommonHandler fmlInstance = mock(FMLCommonHandler.class);
+        when(fmlInstance.getEffectiveSide()).thenReturn(Side.SERVER);
+        when(fmlInstance.bus()).thenReturn(fmlBus);
+
+        CommonProxy proxy = mock(CommonProxy.class);
+        Sync.proxy = proxy;
+        Sync.itemBlockPlacer = mock(Item.class);
+        File configFile = new File("sync-test.cfg");
+        FMLPreInitializationEvent event = mock(FMLPreInitializationEvent.class);
+        when(event.getSuggestedConfigurationFile()).thenReturn(configFile);
+
+        EventBus originalBus = swapEventBus(forgeBus);
+        try (MockedStatic<ConfigHandler> configHandler = Mockito.mockStatic(ConfigHandler.class);
+            MockedStatic<ModVersionChecker> versionChecker = Mockito.mockStatic(ModVersionChecker.class);
+            MockedStatic<FMLInterModComms> imc = Mockito.mockStatic(FMLInterModComms.class);
+            MockedStatic<FMLCommonHandler> fml = Mockito.mockStatic(FMLCommonHandler.class)) {
+            configHandler.when(() -> ConfigHandler.createConfig(any(), anyString(), anyString(), any(), any()))
+                .thenReturn(config);
+            fml.when(FMLCommonHandler::instance)
+                .thenReturn(fmlInstance);
+
+            new Sync().preLoad(event);
+
+            configHandler.verify(
+                () -> ConfigHandler.createConfig(eq(configFile), eq("sync"), eq("Sync"), eq(Sync.logger), any()),
+                times(1));
+            verify(config).setCurrentCategory(
+                eq("gameplay"),
+                eq("sync.config.cat.gameplay.name"),
+                eq("sync.config.cat.gameplay.comment"));
+            verify(config).createIntProperty(
+                eq("shellConstructionPowerRequirement"),
+                anyString(),
+                anyString(),
+                eq(true),
+                eq(true),
+                eq(48000),
+                eq(0),
+                eq(Integer.MAX_VALUE));
+            verify(config).createIntBoolProperty(
+                eq("prioritizeHomeShellOnDeath"),
+                anyString(),
+                anyString(),
+                eq(true),
+                eq(false),
+                eq(true));
+            verify(config).createIntProperty(
+                eq("ratioRF"),
+                anyString(),
+                anyString(),
+                eq(true),
+                eq(false),
+                eq(2),
+                eq(1),
+                eq(Integer.MAX_VALUE));
+            verify(config, never()).setCurrentCategory(eq("clientOnly"), anyString(), anyString());
+
+            verify(proxy).initMod();
+            versionChecker.verify(() -> ModVersionChecker.register_iChunMod(any()));
+            imc.verify(
+                () -> FMLInterModComms
+                    .sendMessage(eq("BackTools"), eq("blacklist"), any(net.minecraft.item.ItemStack.class)));
+
+            ArgumentCaptor<Object> fmlHandler = ArgumentCaptor.forClass(Object.class);
+            verify(fmlBus).register(fmlHandler.capture());
+            ArgumentCaptor<Object> forgeHandler = ArgumentCaptor.forClass(Object.class);
+            verify(forgeBus).register(forgeHandler.capture());
+            assertTrue(fmlHandler.getValue() instanceof com.mrfuzzihead.sync.common.core.EventHandler);
+            assertSame(fmlHandler.getValue(), forgeHandler.getValue());
+        } finally {
+            swapEventBus(originalBus);
+        }
+    }
+
+    @Test
+    public void preLoadAddsTheClientSettingsOnTheClient() throws Exception {
+        seedLoaderInstance();
+
+        EventBus forgeBus = mock(EventBus.class);
+        EventBus fmlBus = mock(EventBus.class);
+        FMLCommonHandler fmlInstance = mock(FMLCommonHandler.class);
+        when(fmlInstance.getEffectiveSide()).thenReturn(Side.CLIENT);
+        when(fmlInstance.bus()).thenReturn(fmlBus);
+
+        CommonProxy proxy = mock(CommonProxy.class);
+        Sync.proxy = proxy;
+        Sync.itemBlockPlacer = mock(Item.class);
+        File configFile = new File("sync-test.cfg");
+        FMLPreInitializationEvent event = mock(FMLPreInitializationEvent.class);
+        when(event.getSuggestedConfigurationFile()).thenReturn(configFile);
+
+        ichun.common.core.CommonProxy previousIChunProxy = iChunUtil.proxy;
+        ichun.common.core.CommonProxy iChunProxy = mock(ichun.common.core.CommonProxy.class);
+        iChunUtil.proxy = iChunProxy;
+
+        EventBus originalBus = swapEventBus(forgeBus);
+        try (MockedStatic<ConfigHandler> configHandler = Mockito.mockStatic(ConfigHandler.class);
+            MockedStatic<ModVersionChecker> versionChecker = Mockito.mockStatic(ModVersionChecker.class);
+            MockedStatic<FMLInterModComms> imc = Mockito.mockStatic(FMLInterModComms.class);
+            MockedStatic<FMLCommonHandler> fml = Mockito.mockStatic(FMLCommonHandler.class)) {
+            configHandler.when(() -> ConfigHandler.createConfig(any(), anyString(), anyString(), any(), any()))
+                .thenReturn(config);
+            fml.when(FMLCommonHandler::instance)
+                .thenReturn(fmlInstance);
+
+            new Sync().preLoad(event);
+
+            verify(config).setCurrentCategory(
+                eq("clientOnly"),
+                eq("sync.config.cat.clientOnly.name"),
+                eq("sync.config.cat.clientOnly.comment"));
+            verify(config).createIntProperty(
+                eq("showAllShellInfoInGui"),
+                anyString(),
+                anyString(),
+                eq(true),
+                eq(false),
+                eq(1),
+                eq(0),
+                eq(2));
+
+            ArgumentCaptor<KeyBind> binds = ArgumentCaptor.forClass(KeyBind.class);
+            verify(iChunProxy, times(2)).registerKeyBind(binds.capture(), isNull());
+            List<Integer> keyIndexes = new ArrayList<>();
+            for (KeyBind bind : binds.getAllValues()) {
+                keyIndexes.add(bind.keyIndex);
+            }
+            assertTrue(keyIndexes.contains(-100));
+            assertTrue(keyIndexes.contains(-99));
+        } finally {
+            iChunUtil.proxy = previousIChunProxy;
+            swapEventBus(originalBus);
+        }
+    }
+
+    // ------------------------------------------------------------------ load
+
+    @Test
+    public void loadRegistersTickHandlersChunkCallbackAndTreadmillDefaults() throws Exception {
+        CommonProxy proxy = mock(CommonProxy.class);
+        Sync.proxy = proxy;
+        Sync.treadmillEntityHashMap.clear();
+
+        try (MockedStatic<ForgeChunkManager> chunkManager = Mockito.mockStatic(ForgeChunkManager.class);
+            MockedStatic<Loader> loader = Mockito.mockStatic(Loader.class);
+            MockedStatic<FMLInterModComms> imc = Mockito.mockStatic(FMLInterModComms.class)) {
+            loader.when(() -> Loader.isModLoaded("Morph"))
+                .thenReturn(false);
+            loader.when(() -> Loader.isModLoaded("CoFHCore"))
+                .thenReturn(false);
+
+            Sync sync = new Sync();
+            sync.load(null);
+
+            verify(proxy).initTickHandlers();
+            chunkManager
+                .verify(() -> ForgeChunkManager.setForcedChunkLoadingCallback(eq(sync), any(ChunkLoadHandler.class)));
+            loader.verify(() -> Loader.isModLoaded("Morph"));
+            loader.verify(() -> Loader.isModLoaded("CoFHCore"));
+            imc.verify(
+                () -> FMLInterModComms
+                    .sendMessage(eq("AppliedEnergistics"), eq("movabletile"), eq(Sync.AE2_DUAL_VERTICAL_PAYLOAD)));
+            imc.verify(
+                () -> FMLInterModComms
+                    .sendMessage(eq("AppliedEnergistics"), eq("movabletile"), eq(Sync.AE2_TREADMILL_PAYLOAD)));
+            imc.verify(
+                () -> FMLInterModComms.sendMessage(eq("Waila"), eq("register"), eq(Sync.WAILA_REGISTER_PAYLOAD)));
+
+            assertEquals(Integer.valueOf(4), Sync.treadmillEntityHashMap.get(EntityWolf.class));
+            assertEquals(Integer.valueOf(2), Sync.treadmillEntityHashMap.get(EntityPig.class));
+        }
+    }
+
     // ------------------------------------------------------------------ processIMC
 
     @Test
@@ -186,6 +424,33 @@ public class SyncLifecycleTest {
         Constructor<IMCMessage> constructor = IMCMessage.class.getDeclaredConstructor(String.class, Object.class);
         constructor.setAccessible(true);
         return constructor.newInstance(key, value);
+    }
+
+    /**
+     * FML's static initializer builds a ModClassLoader from its own class loader, which only works inside a
+     * LaunchClassLoader. Seeding Loader.instance with a mock keeps FMLCommonHandler initializable for the static mock.
+     */
+    private static void seedLoaderInstance() throws Exception {
+        Loader loader = mock(Loader.class);
+        when(loader.getCallableCrashInformation()).thenReturn(mock(ICrashCallable.class));
+        Field field = Loader.class.getDeclaredField("instance");
+        field.setAccessible(true);
+        field.set(null, loader);
+    }
+
+    private static EventBus swapEventBus(EventBus replacement) {
+        try {
+            Field field = MinecraftForge.class.getDeclaredField("EVENT_BUS");
+            field.setAccessible(true);
+            Field modifiers = Field.class.getDeclaredField("modifiers");
+            modifiers.setAccessible(true);
+            modifiers.setInt(field, field.getModifiers() & ~Modifier.FINAL);
+            EventBus previous = (EventBus) field.get(null);
+            field.set(null, replacement);
+            return previous;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unable to swap the Forge event bus", e);
+        }
     }
 
     private static IMCEvent imcEvent(IMCMessage... messages) throws Exception {

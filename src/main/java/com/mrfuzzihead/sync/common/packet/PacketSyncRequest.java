@@ -129,6 +129,11 @@ public class PacketSyncRequest extends AbstractPacket {
                     }
                 }
 
+                if (Sync.isDimensionBlacklisted(this.dimID) || Sync.isDimensionBlacklisted(this.shellDimID)) {
+                    refreshShellList(player);
+                    return;
+                }
+
                 if (originShell.getPlayerName()
                     .equalsIgnoreCase(player.getCommandSenderName())
                     && targetShell.getPlayerName()

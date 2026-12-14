@@ -113,7 +113,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
-        // Global backstop. The suite measures ~64% line / ~49% branch; the floor sits below that so a small
+        // Global backstop. The suite measures ~88% line / ~71% branch; the floor sits below that so a small
         // refactor does not fail CI, but a real regression does.
         rule {
             limit {
@@ -158,9 +158,14 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
                 "com/mrfuzzihead/sync/common/packet"
             )
             limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.90")
+            }
+            limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.69")
+                minimum = BigDecimal("0.79")
             }
         }
         rule {
@@ -172,7 +177,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.87")
+                minimum = BigDecimal("0.88")
             }
         }
         rule {
@@ -189,7 +194,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.56")
+                minimum = BigDecimal("0.57")
             }
         }
         rule {
@@ -272,7 +277,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.42")
+                minimum = BigDecimal("0.80")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.77")
             }
         }
     }

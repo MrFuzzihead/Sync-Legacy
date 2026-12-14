@@ -318,6 +318,11 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
             // The snapshot above edits the stored tag in place, so a preview cached from the previous contents is
             // stale and must be rebuilt on the next shell-state packet.
             this.invalidateShowableEquipTags();
+            if (Sync.keepInventoryOnSync() && player.inventory != null) {
+                this.playerNBT.setTag("Inventory", player.inventory.writeToNBT(new NBTTagList()));
+                this.playerNBT.setInteger("SelectedItemSlot", player.inventory.currentItem);
+            }
+
             player.readFromNBT(this.getPlayerNBT());
             if (healthReduction > 0) {
                 double curMaxHealth = player.getEntityAttribute(SharedMonsterAttributes.maxHealth)

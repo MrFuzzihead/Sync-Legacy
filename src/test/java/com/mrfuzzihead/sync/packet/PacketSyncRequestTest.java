@@ -639,6 +639,50 @@ public class PacketSyncRequestTest extends PacketTestSupport {
     }
 
     @Test
+    public void aBlacklistedOriginDimensionIsRejected() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        when(config.getString("dimensionBlacklist")).thenReturn("0");
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        verifyShellRefresh(player);
+        verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertEquals(0, target.resyncPlayer);
+        assertFalse(origin.occupied);
+        assertFalse(origin.syncing);
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void aBlacklistedTargetDimensionIsRejected() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        when(config.getString("dimensionBlacklist")).thenReturn("1");
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        verifyShellRefresh(player);
+        verify(player, Mockito.never()).writeToNBT(any(NBTTagCompound.class));
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertEquals(0, target.resyncPlayer);
+        assertFalse(origin.occupied);
+        assertFalse(origin.syncing);
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
     public void crossDimensionalIntoTheEndIsAcceptedWhenTheConfigAllowsTheEnd() {
         EntityPlayerMP player = mockPlayer();
         allowCrossDimensional(2);

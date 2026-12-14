@@ -2,6 +2,7 @@ package com.mrfuzzihead.sync.common.core;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map.Entry;
 
 import net.minecraft.client.Minecraft;
@@ -10,9 +11,11 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.DamageSource;
+import net.minecraft.world.WorldServer;
 import net.minecraftforge.client.event.MouseEvent;
 import net.minecraftforge.client.event.RenderGameOverlayEvent.ElementType;
 import net.minecraftforge.client.event.RenderPlayerEvent.Pre;
+import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
@@ -32,6 +35,7 @@ import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketSyncRequest;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.shell.ShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
@@ -389,6 +393,62 @@ public class EventHandler {
         }
     }
 
+    /** True when the live registry already holds a shell at the record's block. */
+    private static boolean isLiveShell(List<TileEntityDualVertical> dvs, ShellRegistryData.Record record) {
+        for (TileEntityDualVertical dv : dvs) {
+            if (dv.xCoord == record.x && dv.yCoord == record.y
+                && dv.zCoord == record.z
+                && dv.getWorldObj() != null
+                && dv.getWorldObj().provider != null
+                && dv.getWorldObj().provider.dimensionId == record.dimension) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Restores a persisted shell: loads its chunk when necessary, re-registers the live unit and returns it. Returns
+     * null when the dimension is not loaded, the block no longer holds a shell, or the block now belongs to someone
+     * else.
+     */
+    private static TileEntityDualVertical restoreStoredShell(ShellRegistryData.Record record) {
+        if (Sync.isDimensionBlacklisted(record.dimension)) {
+            return null;
+        }
+
+        WorldServer world = DimensionManager.getWorld(record.dimension);
+        if (world == null) {
+            return null;
+        }
+
+        int chunkX = record.x >> 4;
+        int chunkZ = record.z >> 4;
+        if (!world.getChunkProvider()
+            .chunkExists(chunkX, chunkZ)) {
+            world.getChunkProvider()
+                .loadChunk(chunkX, chunkZ);
+        }
+
+        TileEntity tile = world.getTileEntity(record.x, record.y, record.z);
+        if (!(tile instanceof TileEntityDualVertical)) {
+            return null;
+        }
+
+        TileEntityDualVertical shell = (TileEntityDualVertical) tile;
+        if (shell.top && shell.pair instanceof TileEntityDualVertical) {
+            shell = shell.pair;
+        }
+
+        if (!record.playerName.equalsIgnoreCase(shell.getPlayerName())) {
+            return null;
+        }
+
+        ShellHandler.addShell(record.playerName, shell, true);
+        return shell;
+    }
+
     public static TileEntityDualVertical getClosestRespawnShell(EntityPlayer player) {
         ArrayList<TileEntityDualVertical> dvs = new ArrayList<>();
         boolean reiterateShells = false;
@@ -410,6 +470,19 @@ public class EventHandler {
             ShellHandler.updatePlayerOfShells(player, null, true);
         }
 
+        // A backup body in an unloaded chunk is still a valid respawn target: restore those shells from the save-file
+        // registry, loading only the chunks that actually hold the player's own shells.
+        for (ShellRegistryData.Record record : ShellHandler.storedShells(player.getCommandSenderName())) {
+            if (isLiveShell(dvs, record)) {
+                continue;
+            }
+
+            TileEntityDualVertical restored = restoreStoredShell(record);
+            if (restored != null) {
+                dvs.add(restored);
+            }
+        }
+
         TileEntityDualVertical nearestCrossDimHome = null;
         TileEntityDualVertical nearestCrossDim = null;
         TileEntityDualVertical nearestDv = null;
@@ -421,6 +494,11 @@ public class EventHandler {
         double homeDist = -1.0;
 
         for (TileEntityDualVertical dv : dvs) {
+            if (dv.getWorldObj() != null && dv.getWorldObj().provider != null
+                && Sync.isDimensionBlacklisted(dv.getWorldObj().provider.dimensionId)) {
+                continue;
+            }
+
             if (dv instanceof TileEntityShellConstructor) {
                 TileEntityShellConstructor sc = (TileEntityShellConstructor) dv;
                 if (Sync.config.getSessionInt("overrideDeathIfThereAreAvailableShells") == 1
