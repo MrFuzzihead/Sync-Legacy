@@ -41,6 +41,16 @@ import io.netty.buffer.ByteBuf;
 @Interface(iface = "cofh.api.energy.IEnergyHandler", modid = "CoFHCore")
 public abstract class TileEntityDualVertical extends TileEntity implements IEnergyHandler {
 
+    // Resync timeline. resyncPlayer counts down once per server tick from RESYNC_START; each step fires as the
+    // counter reaches its value. Anything above RESYNC_ARRIVE is a transfer that has not landed yet.
+    public static final int RESYNC_START = 120;
+    public static final int RESYNC_ARRIVE = 60;
+    public static final int RESYNC_DOOR = 40;
+    public static final int RESYNC_SNAPSHOT = 30;
+    public static final int RESYNC_MARKER = 25;
+    public static final int RESYNC_DONE = 0;
+    public static final int RESYNC_ABORT = -10;
+
     public TileEntityDualVertical pair = null;
     public boolean top = false;
     public int face;
@@ -101,194 +111,30 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         }
 
         if (!this.top && !this.worldObj.isRemote) {
-            if (this.resyncPlayer > -10) {
+            if (this.resyncPlayer > RESYNC_ABORT) {
                 this.resyncPlayer--;
-                if (this.resyncPlayer == 60) {
-                    if (this.getClass() == TileEntityShellStorage.class) {
-                        TileEntityShellStorage shellStorage = (TileEntityShellStorage) this;
-                        shellStorage.occupied = true;
-                    }
-
-                    EntityPlayerMP player = FMLCommonHandler.instance()
-                        .getMinecraftServerInstance()
-                        .getConfigurationManager()
-                        .func_152612_a(this.getPlayerName());
-                    if (player != null) {
-                        if (!player.isEntityAlive()) {
-                            player.setHealth(20.0F);
-                            player.isDead = false;
-                        }
-
-                        player.extinguish();
-                        int dim = player.dimension;
-                        if (player.dimension != this.worldObj.provider.dimensionId) {
-                            FMLCommonHandler.instance()
-                                .getMinecraftServerInstance()
-                                .getConfigurationManager()
-                                .transferPlayerToDimension(
-                                    player,
-                                    this.worldObj.provider.dimensionId,
-                                    new TeleporterShell(
-                                        (WorldServer) this.worldObj,
-                                        this.worldObj.provider.dimensionId,
-                                        this.xCoord,
-                                        this.yCoord,
-                                        this.zCoord,
-                                        (this.face - 2) * 90.0F,
-                                        0.0F));
-                            player = FMLCommonHandler.instance()
-                                .getMinecraftServerInstance()
-                                .getConfigurationManager()
-                                .func_152612_a(this.getPlayerName());
-                            if (dim == 1 && player.isEntityAlive()) {
-                                this.worldObj.spawnEntityInWorld(player);
-                                player.setLocationAndAngles(
-                                    this.xCoord + 0.5,
-                                    this.yCoord,
-                                    this.zCoord + 0.5,
-                                    (this.face - 2) * 90.0F,
-                                    0.0F);
-                                this.worldObj.updateEntityWithOptionalForce(player, false);
-                                player.fallDistance = 0.0F;
-                            }
-                        } else {
-                            player.setLocationAndAngles(
-                                this.xCoord + 0.5,
-                                this.yCoord,
-                                this.zCoord + 0.5,
-                                (this.face - 2) * 90.0F,
-                                0.0F);
-                            player.fallDistance = 0.0F;
-                        }
-
-                        PacketHandler.sendToPlayer(
-                            Sync.channels,
-                            new PacketZoomCamera(
-                                this.xCoord,
-                                this.yCoord,
-                                this.zCoord,
-                                this.worldObj.provider.dimensionId,
-                                this.face,
-                                true,
-                                false),
-                            player);
-                    }
+                if (this.resyncPlayer == RESYNC_ARRIVE) {
+                    this.onResyncArrive();
                 }
 
-                if (this.resyncPlayer == 40) {
-                    this.vacating = true;
-                    if (this.getClass() == TileEntityShellStorage.class) {
-                        TileEntityShellStorage shellStorage = (TileEntityShellStorage) this;
-                        shellStorage.occupied = true;
-                        shellStorage.occupationTime = 40;
-                    } else if (this.getClass() == TileEntityShellConstructor.class) {
-                        TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) this;
-                        shellConstructor.doorOpen = true;
-                    }
-
-                    this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                    this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord + 1, this.zCoord);
+                if (this.resyncPlayer == RESYNC_DOOR) {
+                    this.onResyncDoor();
                 }
 
-                if (this.resyncPlayer == 30) {
-                    EntityPlayerMP player = FMLCommonHandler.instance()
-                        .getMinecraftServerInstance()
-                        .getConfigurationManager()
-                        .func_152612_a(this.playerName);
-                    if (player != null && player.isEntityAlive()) {
-                        player.clearActivePotions();
-                        if (!this.getPlayerNBT()
-                            .hasKey("Inventory")) {
-                            NBTTagCompound tag = new NBTTagCompound();
-                            withKeepInventoryDisabled(this.worldObj, () -> {
-                                EntityPlayerMP dummy = new EntityPlayerMP(
-                                    FMLCommonHandler.instance()
-                                        .getMinecraftServerInstance(),
-                                    FMLCommonHandler.instance()
-                                        .getMinecraftServerInstance()
-                                        .worldServerForDimension(player.dimension),
-                                    EntityHelperBase.getSimpleGameProfileFromName(player.getCommandSenderName()),
-                                    new ItemInWorldManager(
-                                        FMLCommonHandler.instance()
-                                            .getMinecraftServerInstance()
-                                            .worldServerForDimension(player.dimension)));
-                                dummy.playerNetServerHandler = player.playerNetServerHandler;
-                                dummy.setLocationAndAngles(
-                                    this.xCoord + 0.5,
-                                    this.yCoord,
-                                    this.zCoord + 0.5,
-                                    (this.face - 2) * 90.0F,
-                                    0.0F);
-                                dummy.fallDistance = 0.0F;
-                                dummy.clonePlayer(player, false);
-                                dummy.dimension = player.dimension;
-                                dummy.setEntityId(player.getEntityId());
-                                dummy.writeToNBT(tag);
-                            });
-                            tag.setInteger(
-                                "sync_playerGameMode",
-                                player.theItemInWorldManager.getGameType()
-                                    .getID());
-                            this.setPlayerNBT(tag);
-                        }
-
-                        NBTTagCompound persistentData = player.getEntityData();
-                        if (persistentData != null) {
-                            NBTTagCompound forgeData = this.playerNBT.getCompoundTag("ForgeData");
-                            forgeData.setTag(
-                                "PlayerPersisted",
-                                player.getEntityData()
-                                    .getCompoundTag("PlayerPersisted"));
-                            persistentData.setBoolean("isDeathSyncing", false);
-                            forgeData.setBoolean("isDeathSyncing", false);
-                            this.playerNBT.setTag("ForgeData", forgeData);
-                        }
-
-                        NBTTagCompound persistent = player.getEntityData()
-                            .getCompoundTag("PlayerPersisted");
-                        int healthReduction = persistent.getInteger("Sync_HealthReduction");
-                        this.playerNBT.setTag(
-                            "EnderItems",
-                            player.getInventoryEnderChest()
-                                .saveInventoryToNBT());
-                        player.readFromNBT(this.getPlayerNBT());
-                        if (healthReduction > 0) {
-                            double curMaxHealth = player.getEntityAttribute(SharedMonsterAttributes.maxHealth)
-                                .getBaseValue();
-                            double morphMaxHealth = curMaxHealth - healthReduction;
-                            if (morphMaxHealth < 1.0) {
-                                morphMaxHealth = 1.0;
-                            }
-
-                            if (morphMaxHealth != curMaxHealth) {
-                                player.getEntityAttribute(SharedMonsterAttributes.maxHealth)
-                                    .setBaseValue(morphMaxHealth);
-                            }
-                        }
-
-                        player.theItemInWorldManager.initializeGameType(
-                            GameType.getByID(
-                                this.getPlayerNBT()
-                                    .getInteger("sync_playerGameMode")));
-                        PacketHandler.sendToPlayer(Sync.channels, new PacketNBT(this.getPlayerNBT()), player);
-                    }
+                if (this.resyncPlayer == RESYNC_SNAPSHOT) {
+                    this.onResyncSnapshot();
                 }
 
-                if (this.resyncPlayer == 25) {
-                    ShellHandler.syncInProgress.remove(this.getPlayerName());
+                if (this.resyncPlayer == RESYNC_MARKER) {
+                    this.onResyncMarker();
                 }
 
-                if (this.resyncPlayer == 0) {
-                    ShellHandler.removeShell(this.getPlayerName(), this);
-                    if (this.getClass() == TileEntityShellStorage.class) {
-                        TileEntityShellStorage ss = (TileEntityShellStorage) this;
-                        ss.occupied = true;
-                    }
+                if (this.resyncPlayer == RESYNC_DONE) {
+                    this.onResyncDone();
                 }
 
-                if (this.resyncPlayer == -10 && this.getClass() == TileEntityShellStorage.class) {
-                    TileEntityShellStorage ss = (TileEntityShellStorage) this;
-                    ss.occupied = true;
+                if (this.resyncPlayer == RESYNC_ABORT && this.getClass() == TileEntityShellStorage.class) {
+                    this.onResyncAbort();
                 }
             }
 
@@ -302,6 +148,217 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         }
 
         this.resync = false;
+    }
+
+    /**
+     * Teleports the owner into this unit, transferring dimensions when needed, and starts the zoom
+     * camera. Fires at {@link #RESYNC_ARRIVE}.
+     */
+    private void onResyncArrive() {
+        if (this.getClass() == TileEntityShellStorage.class) {
+            TileEntityShellStorage shellStorage = (TileEntityShellStorage) this;
+            shellStorage.occupied = true;
+        }
+
+        EntityPlayerMP player = FMLCommonHandler.instance()
+            .getMinecraftServerInstance()
+            .getConfigurationManager()
+            .func_152612_a(this.getPlayerName());
+        if (player != null) {
+            if (!player.isEntityAlive()) {
+                player.setHealth(20.0F);
+                player.isDead = false;
+            }
+
+            player.extinguish();
+            int dim = player.dimension;
+            if (player.dimension != this.worldObj.provider.dimensionId) {
+                FMLCommonHandler.instance()
+                    .getMinecraftServerInstance()
+                    .getConfigurationManager()
+                    .transferPlayerToDimension(
+                        player,
+                        this.worldObj.provider.dimensionId,
+                        new TeleporterShell(
+                            (WorldServer) this.worldObj,
+                            this.worldObj.provider.dimensionId,
+                            this.xCoord,
+                            this.yCoord,
+                            this.zCoord,
+                            (this.face - 2) * 90.0F,
+                            0.0F));
+                player = FMLCommonHandler.instance()
+                    .getMinecraftServerInstance()
+                    .getConfigurationManager()
+                    .func_152612_a(this.getPlayerName());
+                if (dim == 1 && player.isEntityAlive()) {
+                    this.worldObj.spawnEntityInWorld(player);
+                    player.setLocationAndAngles(
+                        this.xCoord + 0.5,
+                        this.yCoord,
+                        this.zCoord + 0.5,
+                        (this.face - 2) * 90.0F,
+                        0.0F);
+                    this.worldObj.updateEntityWithOptionalForce(player, false);
+                    player.fallDistance = 0.0F;
+                }
+            } else {
+                player.setLocationAndAngles(
+                    this.xCoord + 0.5,
+                    this.yCoord,
+                    this.zCoord + 0.5,
+                    (this.face - 2) * 90.0F,
+                    0.0F);
+                player.fallDistance = 0.0F;
+            }
+
+            PacketHandler.sendToPlayer(
+                Sync.channels,
+                new PacketZoomCamera(
+                    this.xCoord,
+                    this.yCoord,
+                    this.zCoord,
+                    this.worldObj.provider.dimensionId,
+                    this.face,
+                    true,
+                    false),
+                player);
+        }
+    }
+
+    /**
+     * Marks the unit occupied and opens the door so the arriving player can step out. Fires at
+     * {@link #RESYNC_DOOR}.
+     */
+    private void onResyncDoor() {
+        this.vacating = true;
+        if (this.getClass() == TileEntityShellStorage.class) {
+            TileEntityShellStorage shellStorage = (TileEntityShellStorage) this;
+            shellStorage.occupied = true;
+            shellStorage.occupationTime = 40;
+        } else if (this.getClass() == TileEntityShellConstructor.class) {
+            TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) this;
+            shellConstructor.doorOpen = true;
+        }
+
+        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
+        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord + 1, this.zCoord);
+    }
+
+    /**
+     * Writes the stored player snapshot back onto the online player and sends it to their
+     * client. Fires at {@link #RESYNC_SNAPSHOT}.
+     */
+    private void onResyncSnapshot() {
+        EntityPlayerMP player = FMLCommonHandler.instance()
+            .getMinecraftServerInstance()
+            .getConfigurationManager()
+            .func_152612_a(this.playerName);
+        if (player != null && player.isEntityAlive()) {
+            player.clearActivePotions();
+            if (!this.getPlayerNBT()
+                .hasKey("Inventory")) {
+                NBTTagCompound tag = new NBTTagCompound();
+                withKeepInventoryDisabled(this.worldObj, () -> {
+                    EntityPlayerMP dummy = new EntityPlayerMP(
+                        FMLCommonHandler.instance()
+                            .getMinecraftServerInstance(),
+                        FMLCommonHandler.instance()
+                            .getMinecraftServerInstance()
+                            .worldServerForDimension(player.dimension),
+                        EntityHelperBase.getSimpleGameProfileFromName(player.getCommandSenderName()),
+                        new ItemInWorldManager(
+                            FMLCommonHandler.instance()
+                                .getMinecraftServerInstance()
+                                .worldServerForDimension(player.dimension)));
+                    dummy.playerNetServerHandler = player.playerNetServerHandler;
+                    dummy.setLocationAndAngles(
+                        this.xCoord + 0.5,
+                        this.yCoord,
+                        this.zCoord + 0.5,
+                        (this.face - 2) * 90.0F,
+                        0.0F);
+                    dummy.fallDistance = 0.0F;
+                    dummy.clonePlayer(player, false);
+                    dummy.dimension = player.dimension;
+                    dummy.setEntityId(player.getEntityId());
+                    dummy.writeToNBT(tag);
+                });
+                tag.setInteger(
+                    "sync_playerGameMode",
+                    player.theItemInWorldManager.getGameType()
+                        .getID());
+                this.setPlayerNBT(tag);
+            }
+
+            NBTTagCompound persistentData = player.getEntityData();
+            if (persistentData != null) {
+                NBTTagCompound forgeData = this.playerNBT.getCompoundTag("ForgeData");
+                forgeData.setTag(
+                    "PlayerPersisted",
+                    player.getEntityData()
+                        .getCompoundTag("PlayerPersisted"));
+                persistentData.setBoolean("isDeathSyncing", false);
+                forgeData.setBoolean("isDeathSyncing", false);
+                this.playerNBT.setTag("ForgeData", forgeData);
+            }
+
+            NBTTagCompound persistent = player.getEntityData()
+                .getCompoundTag("PlayerPersisted");
+            int healthReduction = persistent.getInteger("Sync_HealthReduction");
+            this.playerNBT.setTag(
+                "EnderItems",
+                player.getInventoryEnderChest()
+                    .saveInventoryToNBT());
+            player.readFromNBT(this.getPlayerNBT());
+            if (healthReduction > 0) {
+                double curMaxHealth = player.getEntityAttribute(SharedMonsterAttributes.maxHealth)
+                    .getBaseValue();
+                double morphMaxHealth = curMaxHealth - healthReduction;
+                if (morphMaxHealth < 1.0) {
+                    morphMaxHealth = 1.0;
+                }
+
+                if (morphMaxHealth != curMaxHealth) {
+                    player.getEntityAttribute(SharedMonsterAttributes.maxHealth)
+                        .setBaseValue(morphMaxHealth);
+                }
+            }
+
+            player.theItemInWorldManager.initializeGameType(
+                GameType.getByID(
+                    this.getPlayerNBT()
+                        .getInteger("sync_playerGameMode")));
+            PacketHandler.sendToPlayer(Sync.channels, new PacketNBT(this.getPlayerNBT()), player);
+        }
+    }
+
+    /**
+     * Clears the in-progress marker so other systems stop treating the player as mid sync. Fires
+     * at {@link #RESYNC_MARKER}.
+     */
+    private void onResyncMarker() {
+        ShellHandler.syncInProgress.remove(this.getPlayerName());
+    }
+
+    /**
+     * Unregisters the finished shell and claims the storage. Fires at {@link #RESYNC_DONE}.
+     */
+    private void onResyncDone() {
+        ShellHandler.removeShell(this.getPlayerName(), this);
+        if (this.getClass() == TileEntityShellStorage.class) {
+            TileEntityShellStorage ss = (TileEntityShellStorage) this;
+            ss.occupied = true;
+        }
+    }
+
+    /**
+     * Aborted resync: nothing to restore, so only the storage is claimed again. Fires at
+     * {@link #RESYNC_ABORT}.
+     */
+    private void onResyncAbort() {
+        TileEntityShellStorage ss = (TileEntityShellStorage) this;
+        ss.occupied = true;
     }
 
     public void setup(TileEntityDualVertical scPair, boolean isTop, int placeYaw) {

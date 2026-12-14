@@ -178,7 +178,7 @@ public class PacketSyncRequest extends AbstractPacket {
                             false,
                             false),
                         player);
-                    targetShell.resyncPlayer = 120;
+                    targetShell.resyncPlayer = TileEntityDualVertical.RESYNC_START;
                     originShell.canSavePlayer = -1;
                     targetShell.resyncOrigin = originShell;
                     ShellHandler.syncInProgress.put(player.getCommandSenderName(), targetShell);

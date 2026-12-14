@@ -388,6 +388,19 @@ public class TileEntityDualVerticalResyncTest {
         assertTrue(this.sentToPlayer.isEmpty());
     }
 
+    // ------------------------------------------------------------------ timeline constants
+
+    @Test
+    public void resyncTimelineConstantsMatchTheDocumentedSequence() {
+        assertEquals(120, TileEntityDualVertical.RESYNC_START);
+        assertEquals(60, TileEntityDualVertical.RESYNC_ARRIVE);
+        assertEquals(40, TileEntityDualVertical.RESYNC_DOOR);
+        assertEquals(30, TileEntityDualVertical.RESYNC_SNAPSHOT);
+        assertEquals(25, TileEntityDualVertical.RESYNC_MARKER);
+        assertEquals(0, TileEntityDualVertical.RESYNC_DONE);
+        assertEquals(-10, TileEntityDualVertical.RESYNC_ABORT);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private TestDualVertical createTile(TestDualVertical tile, int face) {

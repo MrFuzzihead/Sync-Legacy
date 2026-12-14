@@ -184,7 +184,7 @@ public class EventHandler {
                         false,
                         true),
                     event.player);
-                tpPosition.resyncPlayer = 120;
+                tpPosition.resyncPlayer = TileEntityDualVertical.RESYNC_START;
                 PacketHandler
                     .sendToAll(Sync.channels, new PacketPlayerDeath(entityPlayerMP.getCommandSenderName(), true));
                 entityPlayerMP.setHealth(20.0F);
@@ -212,8 +212,8 @@ public class EventHandler {
                     "%s logged out mid-sync whilst sync process was at %s",
                     event.player.getCommandSenderName(),
                     tileEntityDualVertical.resyncPlayer));
-            if (tileEntityDualVertical.resyncPlayer > 60) {
-                tileEntityDualVertical.resyncPlayer = -10;
+            if (tileEntityDualVertical.resyncPlayer > TileEntityDualVertical.RESYNC_ARRIVE) {
+                tileEntityDualVertical.resyncPlayer = TileEntityDualVertical.RESYNC_ABORT;
                 if (tileEntityDualVertical.resyncOrigin != null) {
                     tileEntityDualVertical.reset();
                     tileEntityDualVertical.getWorldObj()
@@ -267,7 +267,7 @@ public class EventHandler {
                         false,
                         true),
                     player);
-                tpPosition.resyncPlayer = 120;
+                tpPosition.resyncPlayer = TileEntityDualVertical.RESYNC_START;
                 PacketHandler
                     .sendToAll(Sync.channels, new PacketPlayerDeath(event.entityLiving.getCommandSenderName(), true));
                 player.setHealth(20.0F);
