@@ -113,6 +113,19 @@ public class TileEntityTreadmillTest {
     }
 
     @Test
+    public void facingYawMatchesThePlacementFaces() {
+        TileEntityTreadmill treadmill = new TileEntityTreadmill();
+        treadmill.face = 0;
+        assertEquals(-180.0F, treadmill.getFacingYaw(), 0.0F);
+        treadmill.face = 1;
+        assertEquals(-90.0F, treadmill.getFacingYaw(), 0.0F);
+        treadmill.face = 2;
+        assertEquals(0.0F, treadmill.getFacingYaw(), 0.0F);
+        treadmill.face = 3;
+        assertEquals(90.0F, treadmill.getFacingYaw(), 0.0F);
+    }
+
+    @Test
     public void constructorUsesNeutralDefaults() {
         TileEntityTreadmill treadmill = new TileEntityTreadmill();
 

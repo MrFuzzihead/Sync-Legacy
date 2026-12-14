@@ -443,6 +443,17 @@ public class TileEntityDualVerticalTest {
     }
 
     @Test
+    public void updateHelpersTolerateANullWorld() {
+        TestDualVertical tile = createTile(4, 64, 4);
+        tile.setWorldObj(null);
+
+        tile.markPairForUpdate();
+        tile.notifyBlockUpdate();
+        TileEntityDualVertical.markPairForUpdate((TileEntityDualVertical) null);
+        TileEntityDualVertical.markPairForUpdate((net.minecraft.world.World) null, 0, 0, 0, false);
+    }
+
+    @Test
     public void notifyBlockUpdateNotifiesTheBlockState() {
         TestDualVertical tile = createTile(4, 64, 4);
 

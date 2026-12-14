@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. Batch 6 in progress: 390 unit tests, 63 in-game checks. |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. Batch 6 in progress: **77.8 % line / 61.0 % branch**, 407 unit tests, 63 in-game checks. |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -73,7 +73,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
-| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage · M6 gameTest step queue | in progress | `spotlessCheck`, `check` (394 tests), `gameTestServer` (63/63) | 72.4 % line / 56.2 % branch |
+| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue | in progress | `spotlessCheck`, `check` (407 tests) | 77.8 % line / 61.0 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -171,7 +171,7 @@ The queue adds at most one tick of latency to a sync request, which the client's
 | M2 — REF-7/REF-12 model extraction with golden equivalence | ✅ complete | golden hashes unchanged (41/52/17/864 renderers) |
 | M3 — REF-9 resync sequence naming | ✅ complete | 10 existing resync assertions untouched, +1 timeline test |
 | M4 — REF-14/REF-15 facing/block-update helpers | ✅ complete | 20 yaw sites + 8 pair sites + 8 notify sites; 394 tests |
-| M5 — block death-path coverage | in progress | — |
+| M5 — block death-path coverage | ✅ complete | `common.block` 46.0 % → 78.7 % line / 52.7 % branch |
 | M6 — in-game tick step runner | in progress | — |
 
 #### M1 — description-packet split (PERF-6) ✅
@@ -216,6 +216,25 @@ assertions are unchanged; `resyncTimelineConstantsMatchTheDocumentedSequence` pi
 happen. The call sites that hold mocks in the tests (`ShellHandler`, `PacketSyncRequest`, `EventHandler`) therefore
 use the static forms, while real instances use the delegating instance methods. That kept every existing
 `markBlockForUpdate` assertion intact instead of rewriting them.
+
+#### M5 — block death-path coverage ✅
+
+New `BlockDualVerticalInteractionTest` (12 tests) covers the paths the geometry suite did not:
+
+| Path | Tests |
+|---|---|
+| Enter a powered storage | `collidingWithAPoweredStorageEntersIt` (packet, seat, owner, both updates), `collidingWithTheTopHalfEntersThroughTheBottomHalf` |
+| Entry gates | `enteringAStorageIsBlockedByEachGate` — unpowered, syncing, unsettled resync and out-of-radius, each asserting no packet and no occupancy |
+| Shell constructor | `samplingAConstructorNamesTheShellAndHurtsThePlayer` (damage type restored), `aCreativeOwnerCanFinishAConstructor`, `aSecondPlayerCannotSampleSomeoneElsesConstructor` |
+| Storage items | `aNameTagRenamesAStorage`, `aBedTogglesTheHomeFlag` |
+| Breaking a half | `breakingAConstructorDropsOnePlacerAndWarnsOtherPlayers` (one drop, correct metadata, setBlockToAir on the partner and the broken half, chat warning), `creativePlayersDoNotGetAPlacerDrop`, `breakingDuringTheSyncWindowKillsTheSyncingPlayer` |
+
+`common.block` moved from **46.0 % line / 32.8 % branch** to **78.7 % / 52.7 %**; floors ratcheted to `0.60` line and a
+new `0.42` branch rule.
+
+**Deferred within M5:** the `breakBlock` shell-death `FakePlayer` inventory dump cannot be unit-tested —
+`new FakePlayer(...)` constructs `ContainerPlayer`, which triggers `CraftingManager`, which has no items in a plain JVM
+(`ExceptionInInitializerError`). That path moves to the in-game harness (M6). The sync-fail kill is covered.
 
 
 ---
