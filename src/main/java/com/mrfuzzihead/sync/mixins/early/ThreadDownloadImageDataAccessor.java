@@ -1,4 +1,4 @@
-package com.mrfuzzihead.sync.mixins;
+package com.mrfuzzihead.sync.mixins.early;
 
 import java.awt.image.BufferedImage;
 
@@ -15,8 +15,9 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  * private-field reflection call that used to read it.
  * </p>
  * <p>
- * The mixin is client-only: the target class does not exist on a dedicated server, and the registration lives under
- * {@code "client"} in {@code mixins.sync.json}. The refmap maps the MCP field name to the production name.
+ * The mixin is client-only: the target class does not exist on a dedicated server. It is registered programmatically
+ * by {@code Mixins.MINECRAFT} as a client mixin in the early phase, and {@code EarlyMixinsLoader} hands that list to
+ * GTNHMixins. The refmap maps the MCP field name to the production name.
  * </p>
  */
 @Mixin(ThreadDownloadImageData.class)

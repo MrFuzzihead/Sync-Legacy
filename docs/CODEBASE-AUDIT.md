@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 9: **81.4 % line / 64.2 % branch**, 456 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 9: **81.4 % line / 64.2 % branch**, 457 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -76,7 +76,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue ✅ | ✅ complete | `spotlessCheck`, `check` (407 tests), `gameTestServer` (79/79) | 77.8 % line / 61.0 % branch |
 | 7 | BUG-12/13/14, PERF-9/10, ARCH-3/4/5, FEAT-2/5, Sync lifecycle coverage | ✅ complete | `spotlessCheck`, `check` (436 tests), `gameTestServer` (79/79) | 80.4 % line / 63.2 % branch |
 | 8 | BUG-15, ARCH-7/8/10 (Waila half), ARCH-13/15, PERF-8 (caching), PERF-19, REF-20, wire-id and RF coverage | ✅ complete | `spotlessCheck`, `check` (453 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch |
-| 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (456 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
+| 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (457 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
 
 
 ### Batch 1 — what actually changed
@@ -313,23 +313,25 @@ Production inventory (`src/main/java`; test sources are covered separately):
 | Class lookup, not an encapsulation bypass | `common/Sync.registerTreadmillEntity` — `Class.forName` | resolves the documented IMC `classPath:power` string | exempt and documented; it cannot be a mixin |
 | Reflection in tests | ~20 suites plus `ModelStructureDump` | final-field injection, package-private seams, item/registry fixtures | exempt: test-only; `ReflectionPolicyTest` scans only `src/main/java` |
 
-Mixin infrastructure (mirrors `MrFuzzihead/FuzziTweaks`, simplified for one unconditional client accessor — no early
-phase, no `IMixins` enum, no coremod):
+Mixin infrastructure mirrors `MrFuzzihead/FuzziTweaks`: a coremod early-mixin loader, an `IMixins` enum for
+declarative phase/side registration, a default config and an early config.
 
 | Piece | Value |
 |---|---|
-| `gradle.properties` | `usesMixins = true`, `mixinsPackage = mixins` (→ `com.mrfuzzihead.sync.mixins`) |
-| Config | `src/main/resources/mixins.sync.json` — `required`, `minVersion 0.8.5-GTNH`, `refmap mixins.sync.refmap.json`, `compatibilityLevel JAVA_8`, `client: ["ThreadDownloadImageDataAccessor"]` |
-| Mixin | `mixins/ThreadDownloadImageDataAccessor` — interface mixin, `@Mixin(ThreadDownloadImageData.class)`, `@Accessor("bufferedImage")` |
-| Refmap | generated and packaged: `bufferedImage → field_110560_d:Ljava/awt/image/BufferedImage;` (proves production name resolution) |
-| Bootstrap | jar manifest: `TweakClass: org.spongepowered.asm.launch.MixinTweaker`, `MixinConfigs: mixins.sync.json`, `FMLCorePluginContainsFMLMod: true` |
+| `gradle.properties` | `usesMixins = true`, `mixinsPackage = mixins` (→ `com.mrfuzzihead.sync.mixins`), `coreModClass = mixins.EarlyMixinsLoader` |
+| Loader | `mixins/EarlyMixinsLoader` implements `IFMLLoadingPlugin` + `IEarlyMixinLoader`; `getMixinConfig()` returns `mixins.sync.early.json` and `getMixins()` delegates to `IMixins.getEarlyMixins(Mixins.class, loadedCoreMods)`. All classic transformer hooks return null |
+| Registration | `mixins/Mixins` (`IMixins` enum): `MINECRAFT` → `Phase.EARLY` + `addClientMixins("ThreadDownloadImageDataAccessor")` |
+| Configs | `mixins.sync.json` (default phase, package `com.mrfuzzihead.sync.mixins`) and `mixins.sync.early.json` (package `com.mrfuzzihead.sync.mixins.early`); both `required`, `minVersion 0.8.5-GTNH`, `refmap mixins.sync.refmap.json`, `compatibilityLevel JAVA_8` |
+| Mixin | `mixins/early/ThreadDownloadImageDataAccessor` — interface mixin, `@Mixin(ThreadDownloadImageData.class)`, `@Accessor("bufferedImage")` |
+| Refmap | generated and packaged: `com/mrfuzzihead/sync/mixins/early/ThreadDownloadImageDataAccessor.bufferedImage → field_110560_d:Ljava/awt/image/BufferedImage;` |
+| Bootstrap | jar manifest: `FMLCorePlugin: com.mrfuzzihead.sync.mixins.EarlyMixinsLoader`, `FMLCorePluginContainsFMLMod: true`, `TweakClass: org.spongepowered.asm.launch.MixinTweaker`, `MixinConfigs: mixins.sync.json` |
 | Coverage | `com/mrfuzzihead/sync/mixins/**` excluded from JaCoCo (annotation-processed, not executable) |
-| Guard | `ReflectionPolicyTest` — no reflection/ASM tokens in production sources, config packaged and lists the accessor, accessor targets `bufferedImage` |
+| Guard | `ReflectionPolicyTest` — no reflection/ASM tokens in production sources (the loader's `getAccessTransformerClass` null override is the sole exemption), both configs packaged with the right packages, loader hands `Mixins` to GTNHMixins, accessor targets `bufferedImage` |
 
-**Verification:** `./gradlew spotlessCheck check` (456 tests) and `./gradlew gameTestServer` (79/79) pass. The dedicated
-server proves UniMixins loads the config, the manifest bootstrap is correct and client-only mixins are skipped
-server-side. The accessor's *application* is client-side only, so it needs one manual `runClient` look at a shell
-destruction animation; no headless harness renders entities.
+**Verification:** `./gradlew spotlessCheck check` (457 tests) and `./gradlew gameTestServer` (79/79) pass. GTNHMixins
+logs `Not loading the following EARLY mixins: [ThreadDownloadImageDataAccessor]` on the dedicated server, proving the
+client gate, and then boots the full game test. The accessor's *application* is client-side only, so it needs one
+manual `runClient` look at a shell destruction animation; no headless harness renders entities.
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 

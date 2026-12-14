@@ -4,8 +4,5 @@
   "package": "com.mrfuzzihead.sync.mixins",
   "refmap": "mixins.sync.refmap.json",
   "target": "@env(DEFAULT)",
-  "compatibilityLevel": "JAVA_8",
-  "client": [
-    "ThreadDownloadImageDataAccessor"
-  ]
+  "compatibilityLevel": "JAVA_8"
 }

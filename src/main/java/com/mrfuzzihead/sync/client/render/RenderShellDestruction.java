@@ -17,7 +17,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.mrfuzzihead.sync.client.entity.EntityShellDestruction;
 import com.mrfuzzihead.sync.client.model.ModelPixel;
-import com.mrfuzzihead.sync.mixins.ThreadDownloadImageDataAccessor;
+import com.mrfuzzihead.sync.mixins.early.ThreadDownloadImageDataAccessor;
 
 public class RenderShellDestruction extends Render {
 
