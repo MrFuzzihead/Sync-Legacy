@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 20: **99.8 % line / 99.1 % branch**, 919 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 21: **99.8 % line / 99.1 % branch**, 922 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -88,6 +88,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 18 | FEAT-9 two-step confirmation flow, PERF-11/12 radial hoists + batched home icons, cross-dimension inventory bit-equality test, final branch sweep | ✅ complete | `spotlessCheck`, `check` (916 tests), `gameTestServer` (94/94) | 99.8 % line / 99.1 % branch |
 | 19 | `Sync` moved to the root package `com.mrfuzzihead.sync`, `Constants` for mod id/name, FML default remote-version handshake | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94) | 99.8 % line / 98.9 % branch |
 | 20 | README overhaul with badges, `Constants` moved to `common`, LGPL-3.0 jar packaging audit | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94), jar contents verified | 99.8 % line / 99.1 % branch |
+| 21 | Client runtime fixes: FML dependency metadata/load-order crash, keybind registration phase, legacy skin download removal | ✅ complete | `spotlessCheck`, `check` (922 tests), `gameTestServer` (94/94), manual `runClient` smoke | 99.8 % line / 99.1 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -529,6 +530,23 @@ Floors: the entrypoint rule covers both `com.mrfuzzihead.sync` and `com.mrfuzzih
 
 **Verification:** `./gradlew spotlessCheck check` and `./gradlew gameTestServer`; built jar contains
 `META-INF/COPYING` and `META-INF/COPYING.LESSER` and no placeholder `LICENSE`.
+
+#### Batch 21 — client runtime fixes (load-order crash, legacy skin download) ✅
+
+Found by running a real dev client (`runClient`), which neither the headless unit suite nor the dedicated-server
+`gameTestServer` replicates.
+
+| Item | Change | Verification |
+|---|---|---|
+| Client boot crash | `mcmod.info` had `useDependencyInformation: true` with only `requiredMods: ["iChunUtil"]`, which made FML ignore `@Mod(dependencies=...)`; iChunUtil's pre-initialization then ran after Sync's, so `Sync.preLoad` called `iChunUtil.proxy.registerKeyBind` before `ClientProxy.tickHandlerClient` existed (NPE at `ClientProxy.registerKeyBind:103`). Set `useDependencyInformation: false` so FML parses the annotation (`required-after:iChunUtil@[4.0.0,)`), and moved client keybind registration into `Sync.load` (after every mod's pre-initialization) as defense in depth. | `MetadataTest` (`mcmodInfoLeavesDependencyOrderingToTheModAnnotation`), `SyncMetadataTest` version-range pin, `SyncLifecycleTest` load-phase keybind test; verified with `./gradlew runClient` (preInit order iChunUtil → sync, no crash) |
+| Legacy skin download | `TileEntityDualVertical.updateEntity` called `AbstractClientPlayer.getDownloadImageSkin(...)`, whose 1.7.10 implementation hardcodes the dead `http://skins.minecraft.net/MinecraftSkins/...` URL; every shell resync spawns a background `ThreadDownloadImageData` thread that logs `UnknownHostException`. Replaced with `clientSkinForOwner()`: reuse the local player's SkinManager-loaded skin when the shell belongs to them, otherwise fall back to Steve, with no legacy download. | `TileEntityDualVerticalTest` (local-owner skin, other-owner fallback, static check that `getDownloadImageSkin` is never called) |
+
+**Test gap:** unit tests mocked iChunUtil's proxy/`TextureManager` and the gameTest harness boots a dedicated server
+(`world.isRemote == false`), so neither FML's real client mod-ordering nor vanilla's background texture downloader ran
+in CI. Real `runClient` smoke checks remain a manual step.
+
+**Verification:** `./gradlew spotlessCheck check` (922 tests), `./gradlew gameTestServer` (94/94), and a manual
+`./gradlew runClient` boot through initialization/resource reload with no crash report or skin-download error.
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
