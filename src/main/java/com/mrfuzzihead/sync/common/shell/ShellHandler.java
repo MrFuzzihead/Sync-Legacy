@@ -4,10 +4,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map.Entry;
 import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.world.World;
 
 import org.apache.logging.log4j.Level;
 
@@ -35,12 +37,19 @@ public class ShellHandler {
     static final Set<TileEntityDualVertical> registeredShells = Collections
         .newSetFromMap(new IdentityHashMap<TileEntityDualVertical, Boolean>());
 
+    /**
+     * Save-file registry for the current world, loaded on world load and detached on server stop. Null on the client
+     * and in unit tests until a test installs one.
+     */
+    private static ShellRegistryData registryData;
+
     public static void addShell(String playerName, TileEntityDualVertical dualVertical, boolean shouldChunkLoad) {
         if (!registeredShells.add(dualVertical)) {
             return;
         }
 
         playerShells.put(playerName, dualVertical);
+        record(dualVertical);
         if (shouldChunkLoad && !ChunkLoadHandler.isAlreadyChunkLoaded(dualVertical)) {
             ChunkLoadHandler.addShellAsChunkloader(dualVertical);
         }
@@ -48,6 +57,7 @@ public class ShellHandler {
 
     public static void removeShell(String playerName, TileEntityDualVertical dualVertical) {
         if (playerName != null && dualVertical != null) {
+            forget(dualVertical);
             registeredShells.remove(dualVertical);
             playerShells.remove(playerName, dualVertical);
             ChunkLoadHandler.removeShellAsChunkloader(dualVertical);
@@ -113,5 +123,87 @@ public class ShellHandler {
         if (!dv.top) {
             PacketHandler.sendToPlayer(Sync.channels, new PacketShellState(dv, true), player);
         }
+    }
+
+    // ------------------------------------------------------------------ persistent registry
+
+    /**
+     * Loads (or creates) the shell registry for the given world and makes it current. Called for the overworld only,
+     * so every dimension shares one record set.
+     *
+     * @return true when a registry was installed
+     */
+    public static boolean loadRegistry(World world) {
+        if (world == null || world.mapStorage == null) {
+            return false;
+        }
+
+        ShellRegistryData data = (ShellRegistryData) world.mapStorage
+            .loadData(ShellRegistryData.class, ShellRegistryData.DATA_NAME);
+        if (data == null) {
+            data = new ShellRegistryData();
+            world.mapStorage.setData(ShellRegistryData.DATA_NAME, data);
+        }
+
+        registryData = data;
+        return true;
+    }
+
+    /** Detaches the save-file registry, for example on server stop. The data itself is left on disk. */
+    public static void unloadRegistry() {
+        registryData = null;
+    }
+
+    public static ShellRegistryData getRegistryData() {
+        return registryData;
+    }
+
+    /** Installs a registry, primarily for tests and tooling. */
+    public static void setRegistryData(ShellRegistryData data) {
+        registryData = data;
+    }
+
+    /** Persisted shells owned by the given player, whether or not their chunks are loaded. */
+    public static List<ShellRegistryData.Record> storedShells(String playerName) {
+        return registryData == null ? java.util.Collections.<ShellRegistryData.Record>emptyList()
+            : registryData.forPlayer(playerName);
+    }
+
+    /** Removes a persisted record. */
+    public static boolean removeStored(ShellRegistryData.Record record) {
+        return registryData != null && registryData.remove(record);
+    }
+
+    /**
+     * Records a live shell in the save-file registry. A unit without a world or provider (test doubles, or a unit
+     * being torn down) is skipped rather than guessed at.
+     */
+    private static void record(TileEntityDualVertical dualVertical) {
+        if (registryData == null || dualVertical == null
+            || dualVertical.getWorldObj() == null
+            || dualVertical.getWorldObj().provider == null
+            || dualVertical.getPlayerName() == null
+            || dualVertical.getPlayerName()
+                .isEmpty()) {
+            return;
+        }
+
+        registryData.add(ShellRegistryData.Record.of(dualVertical));
+    }
+
+    /** Forgets a live shell in the save-file registry. */
+    private static void forget(TileEntityDualVertical dualVertical) {
+        if (registryData == null || dualVertical == null
+            || dualVertical.getWorldObj() == null
+            || dualVertical.getWorldObj().provider == null) {
+            return;
+        }
+
+        registryData.remove(
+            dualVertical.getPlayerName(),
+            dualVertical.getWorldObj().provider.dimensionId,
+            dualVertical.xCoord,
+            dualVertical.yCoord,
+            dualVertical.zCoord);
     }
 }

@@ -37,6 +37,7 @@ import org.mockito.Mockito;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
@@ -267,6 +268,63 @@ public class CommandSyncTest {
         verify(world).markBlockForUpdate(10, 65, -3);
         assertFalse("reset must clear the persisted death-sync flag", data.getBoolean("isDeathSyncing"));
 
+        commandBase.verify(
+            () -> CommandBase
+                .func_152373_a(eq(sender), any(ICommand.class), eq("chat.command.reset.success"), any(Object[].class)));
+    }
+
+    @Test
+    public void listShowsPersistedShellsForUnloadedChunks() {
+        ShellRegistryData data = new ShellRegistryData();
+        data.add(new ShellRegistryData.Record("Bob", "Home", "storage", 0, 10, 64, -3, true));
+        ShellHandler.setRegistryData(data);
+
+        command.processCommand(sender, new String[] { "list", "Bob" });
+
+        List<ChatComponentTranslation> messages = chatMessages(1);
+        assertEquals(
+            "chat.command.list.stored",
+            messages.get(0)
+                .getKey());
+        String line = lineOf(messages.get(0));
+        assertTrue(line, line.contains("10, 64, -3"));
+        assertTrue(line, line.contains("type=storage"));
+        assertTrue(line, line.contains("(unloaded)"));
+    }
+
+    @Test
+    public void listDoesNotDuplicateALiveShellThatIsAlsoPersisted() throws Exception {
+        TileEntityShellStorage storage = mock(TileEntityShellStorage.class);
+        storage.xCoord = 1;
+        storage.yCoord = 60;
+        storage.zCoord = 2;
+        when(storage.getWorldObj()).thenReturn(world(0));
+        when(storage.getPlayerName()).thenReturn("Bob");
+
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+        ShellHandler.addShell("Bob", storage, false);
+
+        command.processCommand(sender, new String[] { "list", "Bob" });
+
+        List<ChatComponentTranslation> messages = chatMessages(1);
+        assertEquals(
+            "chat.command.list.line",
+            messages.get(0)
+                .getKey());
+        assertFalse(lineOf(messages.get(0)).contains("unloaded"));
+    }
+
+    @Test
+    public void resetRemovesPersistedRecordsEvenWhenNothingIsLoaded() {
+        ShellRegistryData data = new ShellRegistryData();
+        data.add(new ShellRegistryData.Record("Bob", "Home", "storage", -1, 10, 64, -3, true));
+        data.add(new ShellRegistryData.Record("Bob", "", "constructor", 0, 4, 60, 8, false));
+        ShellHandler.setRegistryData(data);
+
+        command.processCommand(sender, new String[] { "reset", "Bob" });
+
+        assertEquals(0, data.size());
         commandBase.verify(
             () -> CommandBase
                 .func_152373_a(eq(sender), any(ICommand.class), eq("chat.command.reset.success"), any(Object[].class)));

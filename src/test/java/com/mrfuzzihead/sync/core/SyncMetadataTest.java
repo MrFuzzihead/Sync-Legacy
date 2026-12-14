@@ -219,6 +219,24 @@ public class SyncMetadataTest {
         assertFalse("BlockDualVertical must not call morph.api.Api directly", source.contains("Api.hasMorph("));
     }
 
+    @Test
+    public void updateCheckerReportsTheBuildVersion() throws IOException {
+        String source = readSource("src/main/java/com/mrfuzzihead/sync/common/Sync.java");
+
+        assertTrue(
+            "the update checker must report Tags.VERSION",
+            source.contains("new ModVersionInfo(\"Sync\", \"1.7.10\", Tags.VERSION, false)"));
+        assertFalse("Sync must not hardcode the release version", source.contains("\"4.0.1\""));
+    }
+
+    @Test
+    public void apiPackageIsDocumented() throws IOException {
+        String source = readSource("src/main/java/com/mrfuzzihead/sync/api/package-info.java");
+
+        assertTrue("package-info must mention SyncAPI", source.contains("SyncAPI"));
+        assertTrue("package-info must mention SyncStartEvent", source.contains("SyncStartEvent"));
+    }
+
     private static String readSource(String path) throws IOException {
         Path file = Paths.get(path);
         assertTrue("source must exist: " + file.toAbsolutePath(), Files.isRegularFile(file));

@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,10 +25,13 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.entity.passive.EntityChicken;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.item.ItemMonsterPlacer;
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
@@ -37,6 +41,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
@@ -638,6 +644,66 @@ public class BlockDualVerticalTest {
         when(this.world.getTileEntity(1, 2, 3)).thenReturn(constructor);
 
         assertEquals(7, this.block.getComparatorInputOverride(this.world, 1, 2, 3, 0));
+    }
+
+    @Test
+    public void aSpawnEggLatchesAValidEntity() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemMonsterPlacer(), 1, 90));
+        EntityPig pig = new EntityPig(this.world);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        try (MockedStatic<ItemMonsterPlacer> eggs = Mockito.mockStatic(ItemMonsterPlacer.class)) {
+            eggs.when(
+                () -> ItemMonsterPlacer
+                    .spawnCreature(any(World.class), anyInt(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(pig);
+
+            boolean result = this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F);
+
+            assertTrue(result);
+            assertEquals(pig, treadmill.latchedEnt);
+            assertEquals(pig.getHealth(), treadmill.latchedHealth, 0.0F);
+            verify(this.world, times(1)).markBlockForUpdate(10, 64, 10);
+        }
+    }
+
+    @Test
+    public void aSpawnEggThatSpawnsAnInvalidEntityDoesNothing() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemMonsterPlacer(), 1, 90));
+        EntityChicken chicken = new EntityChicken(this.world);
+        try (MockedStatic<ItemMonsterPlacer> eggs = Mockito.mockStatic(ItemMonsterPlacer.class)) {
+            eggs.when(
+                () -> ItemMonsterPlacer
+                    .spawnCreature(any(World.class), anyInt(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(chicken);
+
+            boolean result = this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F);
+
+            assertFalse(result);
+            assertNull(treadmill.latchedEnt);
+            verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+        }
+    }
+
+    @Test
+    public void getComparatorInputOverrideReturnsZeroForAPlainTileEntity() {
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(new TileEntity());
+
+        assertEquals(0, this.block.getComparatorInputOverride(this.world, 1, 2, 3, 0));
+    }
+
+    @Test
+    public void onNeighborBlockChangeWithoutATileEntityDoesNothing() {
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(null);
+
+        this.block.onNeighborBlockChange(this.world, 1, 2, 3, this.block);
+
+        verify(this.world, never()).setBlockToAir(anyInt(), anyInt(), anyInt());
     }
 
     @Test

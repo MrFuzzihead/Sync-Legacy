@@ -83,6 +83,8 @@ FMLInterModComms.sendMessage("sync", "treadmill", "net.minecraft.entity.passive.
 
 Will register EntityWolf with the power of 4
 
+For mods that compile against Sync, `SyncAPI.registerTreadmillEntity(Class, int)` is the preferred programmatic entry point: it is typed and superclass-aware, so registering a base class covers its subclasses. The IMC message remains supported for modpacks that cannot compile against the mod.
+
 ====================
 
 Testing:

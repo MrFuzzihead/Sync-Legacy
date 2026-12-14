@@ -20,11 +20,14 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
+import net.minecraft.block.Block;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
+import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
@@ -37,8 +40,10 @@ import org.junit.Test;
 import org.mockito.InOrder;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 
 import cpw.mods.fml.relauncher.Side;
 import ichun.common.core.config.Config;
@@ -84,6 +89,8 @@ public class TileEntityDualVerticalTest {
 
     private Logger previousLogger;
 
+    private Block previousBlock;
+
     private Config config;
 
     private World world;
@@ -95,6 +102,7 @@ public class TileEntityDualVerticalTest {
     public void setUp() {
         this.previousConfig = Sync.config;
         this.previousLogger = Sync.logger;
+        this.previousBlock = Sync.blockDualVertical;
         this.config = mock(Config.class);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
         when(this.config.getInt("shellStoragePowerRequirement")).thenReturn(0);
@@ -120,6 +128,7 @@ public class TileEntityDualVerticalTest {
     public void tearDown() {
         Sync.config = this.previousConfig;
         Sync.logger = this.previousLogger;
+        Sync.blockDualVertical = this.previousBlock;
     }
 
     private TestDualVertical createTile(int x, int y, int z) {
@@ -508,6 +517,102 @@ public class TileEntityDualVerticalTest {
 
     private static NBTTagCompound descriptionTag(TileEntityDualVertical tile) {
         return tile.createDescriptionTag();
+    }
+
+    @Test
+    public void powerAmountWithoutAWorldReturnsTheStoredContribution() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setWorldObj(null);
+        setField(tile, "powReceived", 42);
+
+        assertEquals(42.0F, tile.powerAmount(), 0.0F);
+    }
+
+    @Test
+    public void shouldRenderInPassRecordsThePass() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        int previousPass = BlockDualVertical.renderPass;
+        try {
+            assertTrue(tile.shouldRenderInPass(0));
+            assertEquals(0, BlockDualVertical.renderPass);
+            assertTrue(tile.shouldRenderInPass(1));
+            assertEquals(1, BlockDualVertical.renderPass);
+            assertFalse(tile.shouldRenderInPass(2));
+            assertEquals(2, BlockDualVertical.renderPass);
+        } finally {
+            BlockDualVertical.renderPass = previousPass;
+        }
+    }
+
+    @Test
+    public void getBlockTypeReturnsTheRegisteredBlock() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        Block registered = mock(Block.class);
+        Sync.blockDualVertical = registered;
+
+        assertSame(registered, tile.getBlockType());
+    }
+
+    @Test
+    public void getRenderBoundingBoxCoversBothHalves() {
+        TestDualVertical tile = createTile(3, 64, -5);
+
+        AxisAlignedBB box = tile.getRenderBoundingBox();
+
+        assertEquals(3.0D, box.minX, 0.0D);
+        assertEquals(4.0D, box.maxX, 0.0D);
+        assertEquals(64.0D, box.minY, 0.0D);
+        assertEquals(66.0D, box.maxY, 0.0D);
+        assertEquals(-5.0D, box.minZ, 0.0D);
+        assertEquals(-4.0D, box.maxZ, 0.0D);
+    }
+
+    @Test
+    public void onDataPacketAppliesTheTag() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setBoolean("top", true);
+        tag.setInteger("face", 3);
+        tag.setString("playerName", "Alice");
+        S35PacketUpdateTileEntity packet = mock(S35PacketUpdateTileEntity.class);
+        when(packet.func_148857_g()).thenReturn(tag);
+
+        tile.onDataPacket(null, packet);
+
+        assertTrue(tile.top);
+        assertEquals(3, tile.face);
+        assertEquals("Alice", tile.getPlayerName());
+        assertTrue("onDataPacket must request a resync", tile.resync);
+    }
+
+    @Test
+    public void descriptionTagForAStorageIncludesTheStorageFields() {
+        try {
+            TileEntity.addMapping(TileEntityShellStorage.class, "Sync_TestShellStorage");
+        } catch (IllegalArgumentException alreadyMapped) {
+            // Another suite registered this mapping; it is module wide.
+        }
+
+        TileEntityShellStorage storage = new TileEntityShellStorage();
+        storage.setWorldObj(this.world);
+        storage.xCoord = 3;
+        storage.yCoord = 64;
+        storage.zCoord = -5;
+        storage.occupied = true;
+        storage.syncing = false;
+        storage.hasPower = false;
+        storage.occupationTime = 42;
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        storage.setPlayerNBT(playerNbt);
+
+        NBTTagCompound tag = storage.createDescriptionTag();
+
+        assertTrue(tag.getBoolean("occupied"));
+        assertFalse(tag.getBoolean("syncing"));
+        assertFalse(tag.getBoolean("hasPower"));
+        assertEquals(42, tag.getInteger("occupationTime"));
+        assertFalse("a non-syncing storage must not ship the stored inventory", tag.hasKey("playerNBT"));
     }
 
     @Test

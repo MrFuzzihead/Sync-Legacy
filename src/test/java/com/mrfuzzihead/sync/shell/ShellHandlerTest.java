@@ -19,6 +19,8 @@ import java.util.Set;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
+import net.minecraft.world.storage.MapStorage;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.Logger;
@@ -33,6 +35,7 @@ import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.packet.PacketClearShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 
 import cpw.mods.fml.common.network.FMLEmbeddedChannel;
@@ -67,6 +70,7 @@ public class ShellHandlerTest {
     @After
     public void tearDown() {
         ShellHandler.clear();
+        ShellHandler.setRegistryData(null);
 
         Sync.logger = originalLogger;
         Sync.channels = originalChannels;
@@ -467,6 +471,108 @@ public class ShellHandlerTest {
         EntityPlayer player = mock(EntityPlayer.class);
         when(player.getCommandSenderName()).thenReturn(name);
         return player;
+    }
+
+    // ------------------------------------------------------------------ persistent registry
+
+    @Test
+    public void addShellRecordsTheShellInThePersistentRegistry() throws Exception {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+        setDimension(shell.getWorldObj(), -1);
+
+        ShellHandler.addShell(PLAYER_NAME, shell, false);
+
+        List<ShellRegistryData.Record> records = data.forPlayer(PLAYER_NAME);
+        assertEquals(1, records.size());
+        assertEquals(-1, records.get(0).dimension);
+        assertEquals(4, records.get(0).x);
+        assertEquals(60, records.get(0).y);
+        assertEquals(8, records.get(0).z);
+    }
+
+    @Test
+    public void removeShellForgetsTheRecord() throws Exception {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+        setDimension(shell.getWorldObj(), 0);
+        ShellHandler.addShell(PLAYER_NAME, shell, false);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            ShellHandler.removeShell(PLAYER_NAME, shell);
+        }
+
+        assertEquals(0, data.size());
+    }
+
+    @Test
+    public void clearKeepsThePersistedRecords() throws Exception {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+        TileEntityDualVertical shell = newShell(4, 60, 8);
+        setDimension(shell.getWorldObj(), 0);
+        ShellHandler.addShell(PLAYER_NAME, shell, false);
+
+        ShellHandler.clear();
+
+        assertEquals("clear() is a live-registry reset, not a data wipe", 1, data.size());
+        assertTrue(ShellHandler.playerShells.isEmpty());
+    }
+
+    @Test
+    public void loadRegistryCreatesTheDataWhenTheSaveHasNone() {
+        World world = mock(World.class);
+        MapStorage storage = mock(MapStorage.class);
+        world.mapStorage = storage;
+        when(storage.loadData(ShellRegistryData.class, ShellRegistryData.DATA_NAME)).thenReturn(null);
+
+        assertTrue(ShellHandler.loadRegistry(world));
+        verify(storage).setData(eq(ShellRegistryData.DATA_NAME), any(ShellRegistryData.class));
+        assertTrue(ShellHandler.getRegistryData() != null);
+    }
+
+    @Test
+    public void loadRegistryReusesTheExistingData() {
+        World world = mock(World.class);
+        MapStorage storage = mock(MapStorage.class);
+        ShellRegistryData existing = new ShellRegistryData();
+        world.mapStorage = storage;
+        when(storage.loadData(ShellRegistryData.class, ShellRegistryData.DATA_NAME)).thenReturn(existing);
+
+        assertTrue(ShellHandler.loadRegistry(world));
+        assertTrue(existing == ShellHandler.getRegistryData());
+        verify(storage, never()).setData(any(String.class), any(ShellRegistryData.class));
+    }
+
+    @Test
+    public void loadRegistryIgnoresANullWorld() {
+        assertFalse(ShellHandler.loadRegistry(null));
+    }
+
+    @Test
+    public void loadRegistryIgnoresAWorldWithoutStorage() {
+        World world = mock(World.class);
+        world.mapStorage = null;
+        assertFalse(ShellHandler.loadRegistry(world));
+    }
+
+    @Test
+    public void storedShellsWithoutARegistryIsEmpty() {
+        ShellHandler.setRegistryData(null);
+        assertTrue(
+            ShellHandler.storedShells(PLAYER_NAME)
+                .isEmpty());
+        assertFalse(ShellHandler.removeStored(new ShellRegistryData.Record("Alice", "", "storage", 0, 1, 2, 3, false)));
+    }
+
+    private static void setDimension(World world, int dimensionId) throws Exception {
+        WorldProvider provider = mock(WorldProvider.class);
+        provider.dimensionId = dimensionId;
+        Field field = World.class.getField("provider");
+        field.setAccessible(true);
+        field.set(world, provider);
     }
 
     private static TileEntityDualVertical newShell(int x, int y, int z) {

@@ -21,6 +21,7 @@ import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.EntityInteractEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerDropsEvent;
+import net.minecraftforge.event.world.WorldEvent;
 
 import org.apache.logging.log4j.Level;
 
@@ -53,6 +54,19 @@ public class EventHandler {
      * Drains the server-bound packet work queued from the netty thread. START is used so the world writes for a
      * packet land at the beginning of the tick rather than after the tick's own work.
      */
+    /**
+     * Loads the persistent shell registry from the overworld, which is the single record set shared by every
+     * dimension. Loading on the server only keeps the client's copy of the world from touching the save data.
+     */
+    @SubscribeEvent
+    public void onWorldLoad(WorldEvent.Load event) {
+        if (event.world != null && !event.world.isRemote
+            && event.world.provider != null
+            && event.world.provider.dimensionId == 0) {
+            ShellHandler.loadRegistry(event.world);
+        }
+    }
+
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {

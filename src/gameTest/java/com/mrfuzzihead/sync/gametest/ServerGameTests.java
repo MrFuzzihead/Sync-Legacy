@@ -19,8 +19,10 @@ import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
@@ -113,6 +115,13 @@ public final class ServerGameTests {
             @Override
             public void run() {
                 checkShellHandlerRegistration();
+            }
+        });
+        runSafely("shell registry persistence", new Check() {
+
+            @Override
+            public void run() {
+                checkShellRegistryPersistence();
             }
         });
         runSafely("equip preview", new Check() {
@@ -409,6 +418,82 @@ public final class ServerGameTests {
         // Remove the tile entity before the block so breakBlock's shell-drop path cannot run for a fake player.
         world.removeTileEntity(x, TEST_Y, z);
         world.setBlockToAir(x, TEST_Y, z);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Live world: the persistent shell registry
+    // ---------------------------------------------------------------------------------------------------------
+
+    /**
+     * Exercises the save-file registry end to end: the world-load hook installed it, a placed shell is recorded,
+     * the record survives an NBT round trip, and removing the shell forgets it. Chunk persistence itself is covered by
+     * the unit tests and by the chunk save/unload/reload scenario.
+     */
+    private static void checkShellRegistryPersistence() {
+        WorldServer world = overworld();
+        if (world == null) {
+            check("overworld is available for the registry check", false);
+            return;
+        }
+
+        ShellRegistryData data = ShellHandler.getRegistryData();
+        check("the persistent shell registry is installed on world load", data != null);
+        if (data == null) {
+            return;
+        }
+
+        int[] spot = findClearSpot(world);
+        if (spot == null) {
+            check("found a clear spot for the registry check", false);
+            return;
+        }
+
+        int x = spot[0];
+        int z = spot[1];
+        int y = TEST_Y;
+        world.setBlock(x, y - 1, z, Blocks.stone);
+        world.setBlock(x, y, z, Sync.blockDualVertical, BlockDualVertical.META_SHELL_STORAGE, 3);
+        world.setBlock(x, y + 1, z, Sync.blockDualVertical, BlockDualVertical.META_SHELL_STORAGE, 3);
+
+        TileEntity tile = world.getTileEntity(x, y, z);
+        if (!(tile instanceof TileEntityShellStorage)) {
+            check("placed a storage for the registry check", false);
+            world.setBlockToAir(x, y, z);
+            world.setBlockToAir(x, y + 1, z);
+            world.setBlockToAir(x, y - 1, z);
+            return;
+        }
+
+        TileEntityShellStorage storage = (TileEntityShellStorage) tile;
+        storage.setPlayerName("GameTestRegistry");
+        ShellHandler.addShell("GameTestRegistry", storage, false);
+
+        List<ShellRegistryData.Record> records = ShellHandler.storedShells("GameTestRegistry");
+        check("addShell records the shell in the save registry", records.size() == 1);
+        if (records.size() == 1) {
+            check("the record carries the block position", records.get(0).x == x && records.get(0).z == z);
+            check("the record carries the dimension", records.get(0).dimension == 0);
+            check("the record carries the storage type", "storage".equals(records.get(0).type));
+        }
+
+        NBTTagCompound tag = new NBTTagCompound();
+        data.writeToNBT(tag);
+        ShellRegistryData reloaded = new ShellRegistryData();
+        reloaded.readFromNBT(tag);
+        check(
+            "the registry survives an NBT round trip",
+            reloaded.forPlayer("GameTestRegistry")
+                .size() == 1);
+
+        ShellHandler.removeShell("GameTestRegistry", storage);
+        check(
+            "removeShell forgets the record",
+            ShellHandler.storedShells("GameTestRegistry")
+                .isEmpty());
+
+        world.setBlockToAir(x, y, z);
+        world.setBlockToAir(x, y + 1, z);
+        world.setBlockToAir(x, y - 1, z);
     }
 
     // ---------------------------------------------------------------------------------------------------------

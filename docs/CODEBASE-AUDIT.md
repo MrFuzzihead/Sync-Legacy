@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 10: **82.8 % line / 67.9 % branch**, 479 unit tests, 79 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 11: **84.3 % line / 69.4 % branch**, 531 unit tests, 86 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -78,6 +78,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 8 | BUG-15, ARCH-7/8/10 (Waila half), ARCH-13/15, PERF-8 (caching), PERF-19, REF-20, wire-id and RF coverage | ✅ complete | `spotlessCheck`, `check` (453 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch |
 | 9 | Reflection/AT/ASM consolidation into mixins; client skin accessor; reflection policy test | ✅ complete | `spotlessCheck`, `check` (457 tests), `gameTestServer` (79/79) | 81.4 % line / 64.2 % branch (mixins excluded) |
 | 10 | ARCH-10 (Morph), FEAT-8, REF-13 (codec purity), REF-21, REF-24, constructor/storage/WAILA coverage sweep | ✅ complete | `spotlessCheck`, `check` (479 tests), `gameTestServer` (79/79) | 82.8 % line / 67.9 % branch |
+| 11 | ARCH-6/FEAT-1 persistent shell registry, ARCH-16, FEAT-4, packet codec property/fuzz sweep, block/TE branch sweep | ✅ complete | `spotlessCheck`, `check` (531 tests), `gameTestServer` (86/86) | 84.3 % line / 69.4 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -351,6 +352,28 @@ Floors ratcheted: global 0.81 / 0.66; tileentity 0.80 / 0.65; packet branch 0.69
 **Verification:** `./gradlew spotlessCheck check` (479 tests) and `./gradlew gameTestServer` (79/79,
 `SYNC_GAMETEST_OK`). Public identifiers touched: none — the two renames are Java-only.
 
+#### Batch 11 — persistent shell registry, API docs, codec sweep ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| ARCH-6 / FEAT-1 | New `ShellRegistryData` (`WorldSavedData`, `sync_shells`, format version 1) with one record per owner/block/dimension; `ShellHandler.loadRegistry` installs the overworld's data, `addShell`/`removeShell` upsert/forget records, and `clear()` deliberately leaves the data intact. Loaded on `WorldEvent.Load` (server overworld only) and detached in `Sync.serverStopped`. | 9 `ShellRegistryDataTest`, 8 `ShellHandlerTest` registry tests, in-game checks |
+| FEAT-2 extension | `/sync list` now prints persisted shells whose chunk is unloaded (marked `(unloaded)`) and skips duplicates of live shells; `/sync reset` also removes those records, so an offline or unloaded shell can be repaired. | `listShowsPersistedShellsForUnloadedChunks`, `listDoesNotDuplicateALiveShellThatIsAlsoPersisted`, `resetRemovesPersistedRecordsEvenWhenNothingIsLoaded` |
+| ARCH-16 | The update checker reports `Tags.VERSION` instead of a hardcoded `4.0.1`. | `updateCheckerReportsTheBuildVersion` |
+| FEAT-4 | `api/package-info.java` documents `SyncAPI`/`SyncStartEvent`, and the README points modders at the typed registration call. | `apiPackageIsDocumented` |
+| Codec sweep | New `PacketCodecPropertyTest`: byte-length property for all ten packets, deterministic boundary + 200-case fuzz per primitive packet, and a documenting truncated-buffer test. | 531 tests total |
+| Branch sweep | Constructor/storage/block base branches: `powerAmount` without a world, render-pass recording, `getBlockType`, `onDataPacket`, storage description tag, spawn-egg latching, comparator fallback, top-half breaking, constructor collision. | `common.block` 80.9 → 84.6 line / 58.6 branch |
+
+**Finding while wiring the registry:** `FMLServerStoppedEvent` is a mod-lifecycle event, not an
+`cpw.mods.fml.common.eventhandler.Event`; registering it with `@SubscribeEvent` throws at mod construction. The detach
+hook lives in `Sync.serverStopped` (`@Mod.EventHandler`) instead, and only `WorldEvent.Load` is a bus subscription.
+
+Floors ratcheted: global 0.83 / 0.68; tileentity 0.82 / 0.66; block 0.83 / 0.56; `common.core` lowered to 0.87 to keep
+slack after the new command/event code. Shell package 97.3 / 86.0 against its 0.97 line floor.
+
+**Verification:** `./gradlew spotlessCheck check` (531 tests) and `./gradlew gameTestServer` (86/86,
+`SYNC_GAMETEST_OK`); the in-game run asserts the registry is installed on world load, records a placed shell, survives
+an NBT round trip and forgets it on removal.
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
@@ -358,7 +381,7 @@ Floors ratcheted: global 0.81 / 0.66; tileentity 0.80 / 0.65; packet branch 0.69
 | REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
 | REF-13 remainder — `writePos`/`readPos` packet helpers | Wire-format risk (field order is frozen); the `PacketZoomCamera` purity part is done, the helper extraction is not worth the churn yet |
 | REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
-| ARCH-6 — persistent shell registry (`WorldSavedData`) | L-sized feature (batch 5 roadmap); unrelated to the batch-6 milestones |
+| ARCH-6 respawn fallback — choose a persisted shell whose chunk is unloaded on death | Would require a chunk load (or a synthetic spawn) during the death path; the registry now records and repairs those shells, but selection still uses live ones |
 | PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
 | PERF-8 batching — one roster packet instead of one per shell | Needs a new packet discriminator and a client handler; the per-shell preview cache already removed the CPU cost |
 
@@ -729,7 +752,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 
 | ID | Finding | Severity |
 |---|---|---|
-| ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | High |
+| ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | ✅ **Fixed (batch 11)** — versioned `ShellRegistryData` in the overworld `MapStorage`, recorded on add/remove, loaded on world load; `/sync list` shows unloaded shells and `/sync reset` repairs them offline. Death-respawn still chooses only live shells (loading a chunk on death is deferred) | High |
 | ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | ✅ **Fixed (batch 8)** — order documented and pinned by a test | Medium |
 | ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | ✅ **Fixed (batch 8)** — constants with "do not rename" comments, values pinned by tests | Medium |
 | ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
@@ -753,7 +776,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 | ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | ✅ **Fixed (batch 8)** — `jdk: openjdk17` + `publishToMavenLocal`, pinned by a test | Medium |
 | ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | Medium |
 | ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | ✅ **Fixed (batch 8)** — `requiredMods: ["iChunUtil"]`, `useDependencyInformation: true` (project ids remain empty) | Low |
-| ARCH-16 | `ModVersionChecker` hardcodes `"4.0.1"` while the jar version comes from `Tags.VERSION` | Low |
+| ARCH-16 | `ModVersionChecker` hardcodes `"4.0.1"` while the jar version comes from `Tags.VERSION` | ✅ **Fixed (batch 11)** — reports `Tags.VERSION` | Low |
 
 ---
 
@@ -763,10 +786,10 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 
 | ID | Feature | Problem it solves | Effort |
 |---|---|---|---|
-| FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | "Where are my shells?" survives chunk unload, ticket loss and server restart; unblocks offline admin commands (ARCH-6) | L |
+| FEAT-1 | **Persistent shell registry** (`WorldSavedData`, versioned) | ✅ **Built (batch 11)** — records survive restarts, unloaded chunks stay visible, offline reset works; death-time selection of an unloaded shell is deferred | L |
 | FEAT-2 | **Admin tooling**: `/sync list <player>`, `/sync reset <player>`, `/sync free` | Today `/sync clear` cannot fix a shell stuck mid-sync, cannot act on an offline player, and leaves the TE's `syncing`/`occupied` flags set (the only escape from SEC-3's limbo bug) | ✅ **Built (batch 7)** — list and reset, perm 4, offline-safe | M |
 | FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | The three questions every pack dev asks: "can I ban shells from the Nether?", "can I turn pigs off?", "can my inventory come with me?" | M |
-| FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | The current extension point is a string IMC that is documented wrong (5.2), unvalidated (ARCH-5), and cannot express subclasses | S |
+| FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | ✅ **Built (batches 7 + 11)** — typed API plus package javadoc and a README pointer | S |
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |

@@ -13,6 +13,7 @@ import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
 
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.shell.ShellRegistryData;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
@@ -73,8 +74,9 @@ public class CommandSync extends CommandBase {
 
     private void list(ICommandSender iCommandSender, String playerName) {
         List<Entry<String, TileEntityDualVertical>> shells = shellsOf(playerName);
+        List<ShellRegistryData.Record> stored = ShellHandler.storedShells(playerName);
 
-        if (shells.isEmpty()) {
+        if (shells.isEmpty() && stored.isEmpty()) {
             iCommandSender
                 .addChatMessage(new ChatComponentTranslation("chat.command.list.none", new Object[] { playerName }));
             return;
@@ -83,6 +85,14 @@ public class CommandSync extends CommandBase {
         for (Entry<String, TileEntityDualVertical> shell : shells) {
             iCommandSender.addChatMessage(
                 new ChatComponentTranslation("chat.command.list.line", new Object[] { describe(shell.getValue()) }));
+        }
+
+        // Persisted records whose chunk is not loaded: the whole point of the save-file registry.
+        for (ShellRegistryData.Record record : stored) {
+            if (!isLive(shells, record)) {
+                iCommandSender.addChatMessage(
+                    new ChatComponentTranslation("chat.command.list.stored", new Object[] { describe(record) }));
+            }
         }
     }
 
@@ -102,6 +112,13 @@ public class CommandSync extends CommandBase {
 
         ShellHandler.syncInProgress.remove(playerName);
 
+        int storedRemoved = 0;
+        for (ShellRegistryData.Record record : ShellHandler.storedShells(playerName)) {
+            if (ShellHandler.removeStored(record)) {
+                storedRemoved++;
+            }
+        }
+
         EntityPlayer entityPlayer = findOnlinePlayer(iCommandSender, playerName);
         if (entityPlayer != null) {
             entityPlayer.getEntityData()
@@ -112,7 +129,7 @@ public class CommandSync extends CommandBase {
             iCommandSender,
             this,
             "chat.command.reset.success",
-            new Object[] { iCommandSender.getCommandSenderName(), shells.size(), playerName });
+            new Object[] { iCommandSender.getCommandSenderName(), shells.size() + storedRemoved, playerName });
     }
 
     private EntityPlayer findOnlinePlayer(ICommandSender iCommandSender, String playerName) {
@@ -138,6 +155,36 @@ public class CommandSync extends CommandBase {
         }
 
         return shells;
+    }
+
+    /** True when a persisted record still has a live tile entity in the registry. */
+    private static boolean isLive(List<Entry<String, TileEntityDualVertical>> shells, ShellRegistryData.Record record) {
+        for (Entry<String, TileEntityDualVertical> entry : shells) {
+            TileEntityDualVertical shell = entry.getValue();
+            if (shell.xCoord == record.x && shell.yCoord == record.y
+                && shell.zCoord == record.z
+                && dimensionOf(shell) == record.dimension) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** One line for a persisted shell whose chunk is not loaded. */
+    private static String describe(ShellRegistryData.Record record) {
+        return "at " + record.x
+            + ", "
+            + record.y
+            + ", "
+            + record.z
+            + " (dim "
+            + record.dimension
+            + ") type="
+            + record.type
+            + " home="
+            + record.home
+            + (record.name.isEmpty() ? "" : " name=" + record.name)
+            + " (unloaded)";
     }
 
     /**

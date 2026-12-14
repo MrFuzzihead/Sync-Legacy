@@ -369,6 +369,44 @@ public class BlockDualVerticalInteractionTest {
     }
 
     @Test
+    public void breakingTheTopHalfDropsOnePlacerAndClearsTheBottom() {
+        TileEntityShellStorage bottom = storage(10, 64, 10);
+        TileEntityShellStorage top = storage(10, 65, 10);
+        top.top = true;
+        bottom.pair = top;
+        top.pair = bottom;
+        when(this.world.getTileEntity(10, 65, 10)).thenReturn(top);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(bottom);
+
+        this.block.removedByPlayer(this.world, player("Bob", false), 10, 65, 10, true);
+
+        verify(this.world).playAuxSFX(2001, 10, 64, 10, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(this.world).setBlockToAir(10, 64, 10);
+        ArgumentCaptor<EntityItem> drop = ArgumentCaptor.forClass(EntityItem.class);
+        verify(this.world, Mockito.times(1)).spawnEntityInWorld(drop.capture());
+        assertEquals(
+            "a top storage half drops the storage placer",
+            BlockDualVertical.META_SHELL_STORAGE,
+            drop.getValue()
+                .getEntityItem()
+                .getItemDamage());
+    }
+
+    @Test
+    public void onEntityCollidedWithBlockOnAConstructorDoesNothing() {
+        TileEntityShellConstructor constructor = constructor(1, 2, 3);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(constructor);
+        when(this.world.getTileEntity(1, 1, 3)).thenReturn(null);
+
+        this.block.onEntityCollidedWithBlock(this.world, 1, 2, 3, nearPlayer(1, 2, 3));
+
+        assertTrue(this.sentToPlayer.isEmpty());
+        assertEquals("", constructor.getPlayerName());
+        verify(this.world, never()).markBlockForUpdate(1, 2, 3);
+        verify(this.world, never()).markBlockForUpdate(1, 3, 3);
+    }
+
+    @Test
     public void breakingDuringTheSyncWindowKillsTheSyncingPlayer() {
         TileEntityShellStorage bottom = storage(10, 64, 10);
         bottom.syncing = true;

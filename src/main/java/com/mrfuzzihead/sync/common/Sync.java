@@ -222,7 +222,8 @@ public class Sync implements IConfigUser {
             .register(handler);
         MinecraftForge.EVENT_BUS.register(handler);
         proxy.initMod();
-        ModVersionChecker.register_iChunMod(new ModVersionInfo("Sync", "1.7.10", "4.0.1", false));
+        // Report the build's own version so the checker never drifts from Tags.VERSION.
+        ModVersionChecker.register_iChunMod(new ModVersionInfo("Sync", "1.7.10", Tags.VERSION, false));
         FMLInterModComms.sendMessage("BackTools", "blacklist", new ItemStack(itemBlockPlacer, 1));
     }
 
@@ -269,6 +270,7 @@ public class Sync implements IConfigUser {
     public void serverStopped(FMLServerStoppedEvent event) {
         ChunkLoadHandler.clearTickets();
         ShellHandler.clear();
+        ShellHandler.unloadRegistry();
         ServerTaskQueue.clear();
     }
 
