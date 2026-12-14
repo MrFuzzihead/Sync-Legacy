@@ -72,3 +72,4 @@ sync.config.prop.showAllShellInfoInGui.comment=Show info of all shells in the GU
 chat.sync.radial.empty=No shells available.
 chat.sync.targetUnavailable=The target shell is unavailable.
 chat.sync.targetChunkUnloaded=Warning: The target chunk is not loaded. Loading it now.
+chat.sync.confirmChunkUnloaded=The destination chunk is not loaded. Sync again within 5 seconds to proceed anyway.

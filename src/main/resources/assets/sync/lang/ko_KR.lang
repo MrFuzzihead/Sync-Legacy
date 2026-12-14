@@ -73,3 +73,4 @@ sync.config.prop.keepInventoryOnSync.comment=동기화 시 클론의 저장된 �
 chat.sync.radial.empty=사용 가능한 클론이 없습니다.
 chat.sync.targetUnavailable=대상 클론을 사용할 수 없습니다.
 chat.sync.targetChunkUnloaded=경고: 대상 청크가 로드되지 않았습니다. 지금 로드합니다.
+chat.sync.confirmChunkUnloaded=대상 청크가 로드되지 않았습니다. 5초 이내에 다시 동기화하면 계속 진행됩니다.

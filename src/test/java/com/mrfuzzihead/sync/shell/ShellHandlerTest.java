@@ -599,6 +599,16 @@ public class ShellHandlerTest {
     }
 
     @Test
+    public void addShellSkipsRecordingANullTileEntity() {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+
+        ShellHandler.addShell(PLAYER_NAME, null, false);
+
+        assertEquals(0, data.size());
+    }
+
+    @Test
     public void removeShellSkipsForgettingWhenWorldOrProviderIsMissing() throws Exception {
         ShellRegistryData data = new ShellRegistryData();
         ShellHandler.setRegistryData(data);

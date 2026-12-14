@@ -29,6 +29,7 @@ import net.minecraftforge.event.world.WorldEvent;
 import org.apache.logging.log4j.Level;
 
 import com.mrfuzzihead.sync.client.core.RadialMenuSelection;
+import com.mrfuzzihead.sync.client.core.SyncConfirmation;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
@@ -108,7 +109,13 @@ public class EventHandler {
                             selected.xCoord,
                             selected.yCoord,
                             selected.zCoord,
-                            selected.dimension));
+                            selected.dimension,
+                            SyncConfirmation.consume(
+                                selected.xCoord,
+                                selected.yCoord,
+                                selected.zCoord,
+                                selected.dimension,
+                                System.currentTimeMillis())));
                 }
 
                 Sync.proxy.tickHandlerClient.radialShow = false;

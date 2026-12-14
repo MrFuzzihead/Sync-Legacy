@@ -73,3 +73,4 @@ sync.config.prop.keepInventoryOnSync.comment=Сохранять инвентар
 chat.sync.radial.empty=Нет доступных оболочек.
 chat.sync.targetUnavailable=Целевая оболочка недоступна.
 chat.sync.targetChunkUnloaded=Внимание: Целевой чанк не загружен. Загрузка выполняется сейчас.
+chat.sync.confirmChunkUnloaded=Целевой чанк не загружен. Повторите синхронизацию в течение 5 секунд, чтобы продолжить.

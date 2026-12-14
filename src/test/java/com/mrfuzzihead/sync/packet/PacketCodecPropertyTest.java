@@ -114,13 +114,16 @@ public class PacketCodecPropertyTest extends PacketTestSupport {
     }
 
     @Test
-    public void syncRequestFuzzesAllEightInts() {
+    public void syncRequestFuzzesAllEightIntsAndConfirmedFlag() {
         Random random = new Random(1234L);
         for (int i = 0; i < CASES; i++) {
             int[] v = new int[8];
             for (int f = 0; f < v.length; f++) v[f] = pickInt(random, i, f);
+            boolean confirmed = random.nextBoolean();
             ByteBuf buffer = Unpooled.buffer();
-            new PacketSyncRequest(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]).writeTo(buffer, Side.SERVER);
+            new PacketSyncRequest(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], confirmed)
+                .writeTo(buffer, Side.SERVER);
+            assertEquals(33, buffer.readableBytes());
             PacketSyncRequest decoded = new PacketSyncRequest();
             decoded.readFrom(buffer, Side.SERVER);
             assertEquals(0, buffer.readableBytes());
@@ -132,7 +135,33 @@ public class PacketCodecPropertyTest extends PacketTestSupport {
             assertEquals(v[5], decoded.shellPosY);
             assertEquals(v[6], decoded.shellPosZ);
             assertEquals(v[7], decoded.shellDimID);
+            assertEquals(confirmed, decoded.confirmed);
         }
+    }
+
+    @Test
+    public void legacy32ByteSyncRequestDecodesAsUnconfirmed() {
+        ByteBuf buffer = Unpooled.buffer();
+        buffer.writeInt(1);
+        buffer.writeInt(2);
+        buffer.writeInt(3);
+        buffer.writeInt(0);
+        buffer.writeInt(4);
+        buffer.writeInt(5);
+        buffer.writeInt(6);
+        buffer.writeInt(1);
+        assertEquals(32, buffer.readableBytes());
+
+        PacketSyncRequest decoded = new PacketSyncRequest();
+        decoded.readFrom(buffer, Side.SERVER);
+
+        assertEquals(0, buffer.readableBytes());
+        assertEquals(1, decoded.xCoord);
+        assertEquals(2, decoded.yCoord);
+        assertEquals(3, decoded.zCoord);
+        assertEquals(6, decoded.shellPosZ);
+        assertEquals(1, decoded.shellDimID);
+        assertFalse(decoded.confirmed);
     }
 
     @Test

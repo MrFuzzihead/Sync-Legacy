@@ -165,7 +165,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.93")
+                minimum = BigDecimal("0.95")
             }
         }
         rule {

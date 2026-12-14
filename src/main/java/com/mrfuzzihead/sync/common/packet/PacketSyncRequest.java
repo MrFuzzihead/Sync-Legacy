@@ -33,11 +33,17 @@ public class PacketSyncRequest extends AbstractPacket {
     public int shellPosY;
     public int shellPosZ;
     public int shellDimID;
+    public boolean confirmed;
 
     public PacketSyncRequest() {}
 
     public PacketSyncRequest(int xCoord, int yCoord, int zCoord, int dimID, int shellPosX, int shellPosY, int shellPosZ,
         int shellDimID) {
+        this(xCoord, yCoord, zCoord, dimID, shellPosX, shellPosY, shellPosZ, shellDimID, false);
+    }
+
+    public PacketSyncRequest(int xCoord, int yCoord, int zCoord, int dimID, int shellPosX, int shellPosY, int shellPosZ,
+        int shellDimID, boolean confirmed) {
         this.xCoord = xCoord;
         this.yCoord = yCoord;
         this.zCoord = zCoord;
@@ -46,6 +52,7 @@ public class PacketSyncRequest extends AbstractPacket {
         this.shellPosY = shellPosY;
         this.shellPosZ = shellPosZ;
         this.shellDimID = shellDimID;
+        this.confirmed = confirmed;
     }
 
     public void writeTo(ByteBuf buffer, Side side) {
@@ -53,6 +60,7 @@ public class PacketSyncRequest extends AbstractPacket {
         buffer.writeInt(this.dimID);
         PacketBuf.writePos(buffer, this.shellPosX, this.shellPosY, this.shellPosZ);
         buffer.writeInt(this.shellDimID);
+        buffer.writeBoolean(this.confirmed);
     }
 
     public void readFrom(ByteBuf buffer, Side side) {
@@ -66,6 +74,8 @@ public class PacketSyncRequest extends AbstractPacket {
         this.shellPosY = shellPos.y;
         this.shellPosZ = shellPos.z;
         this.shellDimID = buffer.readInt();
+        // Older senders omitted the confirmation byte; treat a 32-byte frame as unconfirmed.
+        this.confirmed = buffer.readableBytes() >= 1 && buffer.readBoolean();
     }
 
     public void execute(Side side, EntityPlayer player) {
@@ -90,6 +100,16 @@ public class PacketSyncRequest extends AbstractPacket {
                 sendChatWarning(player, "chat.sync.targetUnavailable");
             } else if (oriTe instanceof TileEntityDualVertical) {
                 if (!chunkLoaded) {
+                    if (!this.confirmed) {
+                        if (player instanceof EntityPlayerMP) {
+                            PacketHandler.sendToPlayer(
+                                Sync.channels,
+                                new PacketSyncConfirm(this.shellPosX, this.shellPosY, this.shellPosZ, this.shellDimID),
+                                player);
+                        }
+                        refreshShellList(player);
+                        return;
+                    }
                     sendChatWarning(player, "chat.sync.targetChunkUnloaded");
                 }
                 if (!(player instanceof EntityPlayerMP)) {

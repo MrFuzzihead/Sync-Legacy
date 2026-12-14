@@ -73,3 +73,4 @@ sync.config.prop.keepInventoryOnSync.comment=Behalte das Inventar, das der Spiel
 chat.sync.radial.empty=Keine Hüllen verfügbar.
 chat.sync.targetUnavailable=Die Zielhülle ist nicht verfügbar.
 chat.sync.targetChunkUnloaded=Warnung: Der Ziel-Chunk ist nicht geladen. Er wird jetzt geladen.
+chat.sync.confirmChunkUnloaded=Der Ziel-Chunk ist nicht geladen. Sync erneut innerhalb von 5 Sekunden, um trotzdem fortzufahren.

@@ -1143,6 +1143,29 @@ public class TileEntityTreadmillTest {
     }
 
     @Test
+    public void serverMaintenancePushesEntitiesForAnOutOfRangeFaceDefault() {
+        Sync.hasCoFHCore = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 4);
+        EntityPig latched = createPig(10.5, 64.175, 11.0);
+        EntityPig other = createPig(10.6, 64.175, 11.1);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        treadmill.latchedEnt = latched;
+        treadmill.latchedHealth = latched.getHealth();
+        treadmill.timeRunning = 5;
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(listOf(latched, other));
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+        assertEquals(0, treadmill.timeRunning);
+        assertEquals(0.0, other.motionX, 0.0001);
+        assertEquals(0.0, other.motionZ, 0.0001);
+        assertEquals(0.0, latched.motionX, 0.0001);
+        assertEquals(0.0, latched.motionZ, 0.0001);
+    }
+
+    @Test
     public void serverMaintenanceDropsLatchedEntityWhenHealthDrops() {
         Sync.hasCoFHCore = false;
         TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);

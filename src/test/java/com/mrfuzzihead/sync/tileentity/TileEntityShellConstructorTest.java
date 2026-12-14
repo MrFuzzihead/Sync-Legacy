@@ -601,6 +601,21 @@ public class TileEntityShellConstructorTest {
     }
 
     @Test
+    public void topHalfSkipsWatcherAndIntakePublishOnWatcherTick() {
+        when(this.world.getWorldTime()).thenReturn(200L);
+        TileEntityShellConstructor top = createTile(0, 65, 0);
+        top.top = true;
+        top.setPlayerName("Alice");
+        setPowReceived(top, 40);
+
+        top.updateEntity();
+
+        assertEquals(40.0F, top.prevPower, 0.0F);
+        assertEquals(40.0F, top.constructionProgress, 0.0F);
+        assertEquals("the top half must not clear the intake buffer", 40, getPowReceived(top));
+    }
+
+    @Test
     public void topHalfWithoutPairKeepsItsOwnProgressAndDoorState() {
         TileEntityShellConstructor top = createTile(0, 65, 0);
         top.top = true;

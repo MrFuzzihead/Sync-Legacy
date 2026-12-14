@@ -18,6 +18,7 @@ import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketShellDeath;
 import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;
+import com.mrfuzzihead.sync.common.packet.PacketSyncConfirm;
 import com.mrfuzzihead.sync.common.packet.PacketSyncRequest;
 import com.mrfuzzihead.sync.common.packet.PacketUpdatePlayerOnZoomFinish;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
@@ -82,7 +83,7 @@ public class CommonProxy {
             new Class[] { PacketSyncRequest.class, PacketZoomCamera.class, PacketPlayerDeath.class,
                 PacketUpdatePlayerOnZoomFinish.class, PacketPlayerEnterStorage.class, PacketShellDeath.class,
                 PacketSession.class, PacketClearShellList.class, PacketShellState.class, PacketNBT.class,
-                PacketShellList.class });
+                PacketShellList.class, PacketSyncConfirm.class });
     }
 
     public void initTickHandlers() {}

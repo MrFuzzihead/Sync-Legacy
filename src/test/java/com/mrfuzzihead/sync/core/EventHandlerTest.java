@@ -59,6 +59,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mrfuzzihead.sync.client.core.SyncConfirmation;
 import com.mrfuzzihead.sync.client.core.TickHandlerClient;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
@@ -134,6 +135,7 @@ public class EventHandlerTest {
         ShellHandler.playerShells.clear();
         ShellHandler.syncInProgress.clear();
         Sync.treadmillEntityHashMap.clear();
+        SyncConfirmation.clear();
 
         packets = Mockito.mockStatic(PacketHandler.class);
         shells = Mockito.mockStatic(ShellHandler.class);
@@ -147,6 +149,7 @@ public class EventHandlerTest {
         ShellHandler.playerShells.clear();
         ShellHandler.syncInProgress.clear();
         Sync.treadmillEntityHashMap.clear();
+        SyncConfirmation.clear();
 
         shells.close();
         packets.close();
@@ -1352,6 +1355,85 @@ public class EventHandlerTest {
             assertEquals(4, request.shellPosX);
             assertEquals(6, request.shellPosZ);
             assertEquals(0, request.shellDimID);
+            assertFalse(tickHandlerClient.radialShow);
+            assertNull(tickHandlerClient.lockedStorage);
+        }
+    }
+
+    @Test
+    public void keyEventSendsConfirmedWhenTheTargetWasExpected() throws Exception {
+        WorldClient clientWorld = mockClientWorld(0);
+        Minecraft mc = mock(Minecraft.class);
+        mc.currentScreen = null;
+        setField(Minecraft.class, mc, "theWorld", clientWorld);
+
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(mc);
+
+            tickHandlerClient.radialShow = true;
+            tickHandlerClient.radialDeltaX = 1.0D;
+            tickHandlerClient.radialDeltaY = 0.0D;
+            ShellState state = new ShellState(4, 64, 6, 0);
+            state.playerState = mock(EntityPlayer.class);
+            state.buildProgress = REQUIRED_POWER;
+            tickHandlerClient.shells.add(state);
+
+            TileEntityShellStorage locked = mock(TileEntityShellStorage.class);
+            locked.xCoord = 1;
+            locked.yCoord = 2;
+            locked.zCoord = 3;
+            when(locked.getWorldObj()).thenReturn(world);
+            tickHandlerClient.lockedStorage = locked;
+
+            SyncConfirmation.expect(4, 64, 6, 0, System.currentTimeMillis());
+            handler.onKeyEvent(new KeyEvent(keyBind(-100, true), false));
+
+            ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
+            packets.verify(() -> PacketHandler.sendToServer(any(EnumMap.class), sent.capture()));
+            PacketSyncRequest request = (PacketSyncRequest) sent.getValue();
+            assertTrue(request.confirmed);
+            assertEquals(4, request.shellPosX);
+            assertEquals(64, request.shellPosY);
+            assertEquals(6, request.shellPosZ);
+            assertEquals(0, request.shellDimID);
+            assertFalse(tickHandlerClient.radialShow);
+            assertNull(tickHandlerClient.lockedStorage);
+        }
+    }
+
+    @Test
+    public void keyEventSendsUnconfirmedWithoutAPendingExpectation() throws Exception {
+        WorldClient clientWorld = mockClientWorld(0);
+        Minecraft mc = mock(Minecraft.class);
+        mc.currentScreen = null;
+        setField(Minecraft.class, mc, "theWorld", clientWorld);
+
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(mc);
+
+            tickHandlerClient.radialShow = true;
+            tickHandlerClient.radialDeltaX = 1.0D;
+            tickHandlerClient.radialDeltaY = 0.0D;
+            ShellState state = new ShellState(4, 64, 6, 0);
+            state.playerState = mock(EntityPlayer.class);
+            state.buildProgress = REQUIRED_POWER;
+            tickHandlerClient.shells.add(state);
+
+            TileEntityShellStorage locked = mock(TileEntityShellStorage.class);
+            locked.xCoord = 1;
+            locked.yCoord = 2;
+            locked.zCoord = 3;
+            when(locked.getWorldObj()).thenReturn(world);
+            tickHandlerClient.lockedStorage = locked;
+
+            handler.onKeyEvent(new KeyEvent(keyBind(-100, true), false));
+
+            ArgumentCaptor<AbstractPacket> sent = ArgumentCaptor.forClass(AbstractPacket.class);
+            packets.verify(() -> PacketHandler.sendToServer(any(EnumMap.class), sent.capture()));
+            PacketSyncRequest request = (PacketSyncRequest) sent.getValue();
+            assertFalse(request.confirmed);
             assertFalse(tickHandlerClient.radialShow);
             assertNull(tickHandlerClient.lockedStorage);
         }

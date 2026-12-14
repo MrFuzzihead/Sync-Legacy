@@ -92,6 +92,10 @@ public class TileEntityDualVerticalTest {
         public boolean canConnectEnergy(ForgeDirection from) {
             return true;
         }
+
+        void invokeBroadcastShellDeath() {
+            broadcastShellDeath(this.getWorldObj(), this.xCoord, this.yCoord, this.zCoord, this);
+        }
     }
 
     private Config previousConfig;
@@ -680,6 +684,22 @@ public class TileEntityDualVerticalTest {
 
         tile.setPlayerName("Alice");
         assertEquals(48000.0F, tile.getBuildProgress(), 0.0F);
+    }
+
+    @Test
+    public void baseOnActivatedDefaultsToFalse() {
+        TestDualVertical tile = createTile(0, 64, 0);
+
+        assertFalse(tile.onActivated(this.world, 0, 64, 0, mock(EntityPlayer.class), 1, 0.5F, 0.5F, 0.5F));
+    }
+
+    @Test
+    public void baseBroadcastShellDeathIsANoOp() {
+        TestDualVertical tile = createTile(0, 64, 0);
+
+        tile.invokeBroadcastShellDeath();
+
+        assertEquals("", tile.getPlayerName());
     }
 
     @Test

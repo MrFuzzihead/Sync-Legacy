@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 17: **99.7 % line / 98.7 % branch**, 884 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 18: **99.8 % line / 99.1 % branch**, 916 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -85,6 +85,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 15 | REF-10 full block→TE logic move, REF-13 packet position helpers, tileentity branch sweeps, packet/MorphCompat/leftover sweeps | ✅ complete | `spotlessCheck`, `check` (837 tests), `gameTestServer` (94/94) | 99.2 % line / 97.7 % branch |
 | 16 | FEAT-7 radial UX, FEAT-9 destination warnings, PERF-18 particle throttle, REF-22 documented asymmetry, README config/requirements, leftover branch sweep | ✅ complete | `spotlessCheck`, `check` (858 tests), `gameTestServer` (94/94) | 99.4 % line / 98.4 % branch |
 | 17 | PERF-7 radial cache, PERF-13/15/16/17 client model/cache refactors, PIT 1.7.4 task + survivor killing, Sync recipe seam | ✅ complete | `spotlessCheck`, `check` (884 tests), `gameTestServer` (94/94), `pitestAll` (136/142) | 99.7 % line / 98.7 % branch |
+| 18 | FEAT-9 two-step confirmation flow, PERF-11/12 radial hoists + batched home icons, cross-dimension inventory bit-equality test, final branch sweep | ✅ complete | `spotlessCheck`, `check` (916 tests), `gameTestServer` (94/94) | 99.8 % line / 99.1 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -487,12 +488,25 @@ Floors ratcheted: global 0.99 / 0.98; common/Sync 0.95 / 0.97.
 **Verification:** `./gradlew spotlessCheck check` (884 tests), `./gradlew gameTestServer` (94/94, `SYNC_GAMETEST_OK`)
 and `./gradlew pitestAll` (136/142 mutants killed).
 
+#### Batch 18 — confirmation flow, radial render hoists, cross-dimension bit-equality ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| FEAT-9 confirmation flow | Server-bound `PacketSyncRequest` appends a `boolean confirmed` (legacy 32-byte frames decode as false). Unconfirmed requests for an unloaded target chunk send a new client-bound `PacketSyncConfirm` (appended discriminator id 11) and return without mutating state; the client stores a 5 s single-use pending target (`SyncConfirmation`) and shows `chat.sync.confirmChunkUnloaded`. `EventHandler.onKeyEvent` passes `confirmed` via `SyncConfirmation.consume(...)`; confirmed requests warn (`chat.sync.targetChunkUnloaded`) and sync as before. Lang key added to all five locales. | `PacketSyncRequestTest` (three-way chunk cases + non-MP guards), `PacketSyncConfirmTest`, `SyncConfirmationTest`, `EventHandlerTest`, `CommonProxyTest` (12 packets), `PacketCodecPropertyTest` (33-byte + legacy decode) |
+| PERF-11/12 safe slice | `hideGUI` save/restore hoisted out of `drawEntityOnScreen` to once per radial frame; color-material and alpha-test GL state hoisted around the shell loop; home icons collected during the loop and drawn in one Tessellated pass with a single `txHome` bind and one draw call at the exact previous positions/scales/Z. | `TickHandlerClientRadialRenderTest` (pure layout + static-GL11 bind/draw/state counters + source hoist guards) |
+| Cross-dimension bit-equality | New `CrossDimensionInventoryBitEqualityTest`: runs a dim 0 → Nether sync request through `ServerTaskQueue` with real shell TEs and a rich player snapshot (inventory/ender items/ForgeData/XP/health + custom item NBT), asserts the stored carried payload is byte-identical after the one documented `sync_playerGameMode` key addition, round-trips through `PacketNBT`, and checks the constructor target path. | 3 tests in `packet/CrossDimensionInventoryBitEqualityTest` |
+| Final branch sweep | Closed remaining reachable branches (`TileEntityTreadmill` out-of-range face default, constructor top-half watcher tick, base `onActivated`/`broadcastShellDeath`, `ShellHandler` null tile record, non-MP `PacketSyncRequest` guards, `PacketSyncConfirm` execute/server + null-player branches). Remaining misses are documented unreachable guards plus `Sync`'s `CraftingManager.getInstance()` line. | `common.packet` 100 % line / 96.4 % branch; 916 tests total |
+
+Floors ratcheted: packet 0.98 / 0.95 (global stays 0.99 / 0.98).
+
+**Verification:** `./gradlew spotlessCheck check` (916 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
-| PERF-11, PERF-12, PERF-14 (render-thread slice) — client render hot paths | Radial per-shell entity render / GL state churn and async skin restitching cannot be proven by the headless or game-test harness without a visual oracle |
-| FEAT-9 full client-side destination preview | The server-side warning landed in batch 16; a client confirmation/preview flow needs a new client render/confirm UX without a visual oracle |
+| PERF-11, PERF-12 remainders, PERF-14 render-thread slice — client render hot paths | Per-shell player-entity render (avatar texture cache), per-shell HUD text draws and async skin restitching need a visual oracle; the safe hoists/batching landed in batch 18 |
 
 
 ---
@@ -733,8 +747,8 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 
 | ID | Finding | Location | Cost model |
 |---|---|---|---|
-| PERF-11 | One full player-entity render (plus lighting enable/disable and `hideGUI` toggle) per shell per frame in the radial | `TickHandlerClient.java:359-368, 642-720` | shells × full entity render + 2 light-state changes, per frame |
-| PERF-12 | Per-shell GL state churn and a separate textured draw call for HUD text/icon | `TickHandlerClient.java:477-537, 579-640` | shells × ~8 GL changes + 1 draw call, per frame |
+| PERF-11 | One full player-entity render (plus lighting enable/disable and `hideGUI` toggle) per shell per frame in the radial | `TickHandlerClient.java:359-368, 642-720` | ⚠️ **Partly fixed (batch 18)** — `hideGUI` and the color-material/alpha-test GL state are hoisted out of the per-shell loop; the per-shell player-entity render itself remains deferred (needs an avatar texture cache) |
+| PERF-12 | Per-shell GL state churn and a separate textured draw call for HUD text/icon | `TickHandlerClient.java:477-537, 579-640` | ⚠️ **Partly fixed (batch 18)** — all home icons draw in one batched Tessellator pass with one texture bind; per-shell label text draws remain |
 | PERF-13 | `ModelPixel.renderLimb` issues ~1,200 matrix push/pops and ~4,700 `Random` calls per entity per frame | `client/model/ModelPixel.java:212-293` | ✅ **Fixed (batch 17)** — lazy per-pixel jitter/shatter factor arrays (0 Random calls on warm frames; rebuilt if `rand` is replaced); matrix counts pinned by test |
 | PERF-14 | Skin restitching (4 `BufferedImage`s) and 4 texture uploads happen on the render thread inside `doRender` | `client/render/RenderShellDestruction.java:39-118` | ⚠️ **Partly fixed (batch 17)** — skin caches are bounded/cleared (see PERF-17); the render-thread restitch/upload itself remains deferred (needs async texture pipeline, no headless oracle) |
 | PERF-15 | Construction-progress render allocates and randomly removes from list copies every call, in both render passes | `client/model/ModelShellConstructor.java:380-395, 406, 437` | ✅ **Fixed (batch 17)** — fixed reusable scratch index arrays and in-place selection (0 per-frame list/iterator allocations); golden model structure unchanged |
@@ -903,7 +917,7 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | ✅ **Fixed (batch 13)** — the 13 stub locales were deleted (Forge falls back to `en_US`), and `de_DE`, `es_ES`, `ko_KR`, `ru_RU` were completed to exact key parity (66 keys); `LangFileTest` now enforces full key-set parity. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | ✅ **Built (batch 16)** — `RadialMenuSelection.displayName` prefixes `[Home] ` and falls back to coordinates for blank names; `PacketPlayerEnterStorage` sends `chat.sync.radial.empty` instead of opening an empty radial | S |
 | FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | ✅ **Built (batch 10)** — a toggleable state line (syncing/occupied/idle + live countdown tick); owner and active already shown | S |
-| FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | ✅ **Partly built (batch 16)** — `PacketSyncRequest` warns the player with `chat.sync.targetUnavailable` (missing target world/shell) and `chat.sync.targetChunkUnloaded` (destination chunk unloaded; sync still proceeds); a full client-side preview remains client-render work | M |
+| FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | ✅ **Built (batch 16 + 18)** — missing target world/shell warns `chat.sync.targetUnavailable`; an unloaded destination chunk now requires a two-step confirmation: unconfirmed requests receive `PacketSyncConfirm` (id 11), the client arms a 5 s pending confirmation (`SyncConfirmation`, prompts `chat.sync.confirmChunkUnloaded`), and the next request for the same target carries `confirmed = true` (appended to `PacketSyncRequest`, legacy 32-byte payloads decode as unconfirmed) and syncs with the `chat.sync.targetChunkUnloaded` warning | M |
 
 Not recommended: achievements, a GUI config screen (iChunUtil already provides one), or extra block variants. They add surface without retiring risk.
 
@@ -1148,7 +1162,7 @@ Typed `gameTestServer` + `gameTestVerify` + timeout + artifacts; per-package JaC
 
 ### Phase 4 — depth (~14 h)
 
-PIT 1.7.4 on four classes ✅ (batch 17: 136/142 killed, 6 equivalent; `./gradlew pitestAll`, see `docs/MUTATION-TESTING.md`); golden NBT corpus and forward/backward-compat tests ✅ (batch 13); cross-dimension inventory bit-equality scenario remains deferred; only then consider a `testModern` source set (verdict: no).
+PIT 1.7.4 on four classes ✅ (batch 17: 136/142 killed, 6 equivalent; `./gradlew pitestAll`, see `docs/MUTATION-TESTING.md`); golden NBT corpus and forward/backward-compat tests ✅ (batch 13); cross-dimension inventory bit-equality ✅ (batch 18, `CrossDimensionInventoryBitEqualityTest`); only then consider a `testModern` source set (verdict: no).
 
 ### Suggested order for the code fixes, independent of the test phases
 

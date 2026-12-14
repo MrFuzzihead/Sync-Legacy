@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.tileentity.TileEntity;
@@ -324,29 +325,49 @@ public class TickHandlerClient {
                         Sync.config.getSessionInt("allowCrossDimensional"));
 
                     ShellState selected = null;
+                    int shellCount = selectedShells.size();
+                    int[] shellPosX = new int[shellCount];
+                    int[] shellPosY = new int[shellCount];
+                    boolean hideGui = mc.gameSettings.hideGUI;
                     Sync.proxy.tickHandlerClient.forceRender = true;
-
-                    for (int i = 0; i < selectedShells.size(); i++) {
-                        double angle = RadialMenuSelection.placementAngle(i, selectedShells.size());
-                        boolean selectedState = RadialMenuSelection
-                            .isHighlighted(i, selectedShells.size(), radialAngle, mag);
-                        if (selectedState) {
-                            selected = selectedShells.get(i);
-                        }
-
-                        this.drawEntityOnScreen(
-                            selectedShells.get(i),
-                            selectedShells.get(i).playerState,
-                            reso.getScaledWidth() / 2 + (int) (radius * Math.cos(angle)),
-                            (reso.getScaledHeight() + 32) / 2 + (int) (radius * Math.sin(angle)),
-                            16.0F * prog + (float) (selectedState ? 6.0 * mag : 0.0),
-                            2.0F,
-                            2.0F,
-                            event.renderTickTime,
-                            selectedState);
+                    mc.gameSettings.hideGUI = true;
+                    if (shellCount > 0) {
+                        GL11.glEnable(2903);
+                        GL11.glDisable(3008);
                     }
 
-                    Sync.proxy.tickHandlerClient.forceRender = false;
+                    try {
+                        for (int i = 0; i < shellCount; i++) {
+                            double angle = RadialMenuSelection.placementAngle(i, shellCount);
+                            boolean selectedState = RadialMenuSelection.isHighlighted(i, shellCount, radialAngle, mag);
+                            if (selectedState) {
+                                selected = selectedShells.get(i);
+                            }
+
+                            int posX = reso.getScaledWidth() / 2 + (int) (radius * Math.cos(angle));
+                            int posY = (reso.getScaledHeight() + 32) / 2 + (int) (radius * Math.sin(angle));
+                            shellPosX[i] = posX;
+                            shellPosY[i] = posY;
+                            this.drawEntityOnScreen(
+                                selectedShells.get(i),
+                                selectedShells.get(i).playerState,
+                                posX,
+                                posY,
+                                16.0F * prog + (float) (selectedState ? 6.0 * mag : 0.0),
+                                2.0F,
+                                2.0F,
+                                event.renderTickTime,
+                                selectedState);
+                        }
+                    } finally {
+                        mc.gameSettings.hideGUI = hideGui;
+                        if (shellCount > 0) {
+                            GL11.glEnable(3008);
+                        }
+                        Sync.proxy.tickHandlerClient.forceRender = false;
+                    }
+
+                    this.drawHomeIcons(selectedShells, shellPosX, shellPosY);
                     this.drawSelectedShellText(reso, selected);
                     GL11.glPopMatrix();
                 }
@@ -571,8 +592,6 @@ public class TickHandlerClient {
         if (Sync.config.getInt("showAllShellInfoInGui") > 0) {
             if (this.radialShow) {
                 GL11.glPushMatrix();
-                GL11.glEnable(3042);
-                GL11.glBlendFunc(770, 771);
                 GL11.glTranslatef(0.0F, 0.0F, 100.0F);
                 if (state != null) {
                     float scaleee = 0.75F;
@@ -602,38 +621,89 @@ public class TickHandlerClient {
                         string = state.dimName;
                         Minecraft.getMinecraft().fontRenderer.drawStringWithShadow(prefix + string, 8, -22, 16777215);
                     }
-
-                    if (state.isHome) {
-                        Minecraft.getMinecraft()
-                            .getTextureManager()
-                            .bindTexture(this.txHome);
-                        double pX = 10.5;
-                        double pY = -10.5;
-                        double size = 12.0;
-                        GL11.glColor4f(0.95F, 0.95F, 0.95F, 1.0F);
-                        Tessellator tessellator = Tessellator.instance;
-                        tessellator.setColorRGBA(240, 240, 240, 255);
-                        tessellator.startDrawingQuads();
-                        tessellator.addVertexWithUV(pX, pY + size, 0.0, 0.0, 0.999);
-                        tessellator.addVertexWithUV(pX + size, pY + size, 0.0, 1.0, 0.999);
-                        tessellator.addVertexWithUV(pX + size, pY, 0.0, 1.0, 0.0);
-                        tessellator.addVertexWithUV(pX, pY, 0.0, 0.0, 0.0);
-                        tessellator.draw();
-                    }
                 }
 
-                GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-                GL11.glDisable(3042);
                 GL11.glPopMatrix();
             }
         }
     }
 
+    private void drawHomeIcons(List<ShellState> shells, int[] posX, int[] posY) {
+        if (!this.radialShow) {
+            return;
+        }
+
+        int showAll = Sync.config.getInt("showAllShellInfoInGui");
+        if (showAll <= 0) {
+            return;
+        }
+
+        List<double[]> vertices = collectHomeIconVertices(shells, posX, posY, showAll);
+        if (vertices.isEmpty()) {
+            return;
+        }
+
+        drawHomeIconBatch(
+            Minecraft.getMinecraft()
+                .getTextureManager(),
+            this.txHome,
+            Tessellator.instance,
+            vertices);
+    }
+
+    /**
+     * Builds the home icon quad vertices in the radial frame's modelview space. The per-shell label pass translates by
+     * {@code (posX, posY, 50)}, then {@code drawShellInfo} translates by {@code (0, 0, 100)} before scaling by
+     * {@code 0.75}, or {@code 0.75 * 0.75} when coordinates are displayed, so each vertex lands at
+     * {@code (posX + scale * pX, posY + scale * pY, 150)}.
+     */
+    static List<double[]> collectHomeIconVertices(List<ShellState> shells, int[] posX, int[] posY, int showAll) {
+        List<double[]> vertices = new ArrayList<>();
+        if (shells == null || showAll <= 0) {
+            return vertices;
+        }
+
+        double scale = showAll == 2 ? 0.75 * 0.75 : 0.75;
+        double offsetX = 10.5 * scale;
+        double offsetY = -10.5 * scale;
+        double size = 12.0 * scale;
+        for (int i = 0; i < shells.size(); i++) {
+            ShellState state = shells.get(i);
+            if (state == null || !state.isHome) {
+                continue;
+            }
+
+            double x = posX[i] + offsetX;
+            double y = posY[i] + offsetY;
+            double z = 150.0;
+            vertices.add(new double[] { x, y + size, z, 0.0, 0.999 });
+            vertices.add(new double[] { x + size, y + size, z, 1.0, 0.999 });
+            vertices.add(new double[] { x + size, y, z, 1.0, 0.0 });
+            vertices.add(new double[] { x, y, z, 0.0, 0.0 });
+        }
+
+        return vertices;
+    }
+
+    static void drawHomeIconBatch(TextureManager textureManager, ResourceLocation homeTexture, Tessellator tessellator,
+        List<double[]> vertices) {
+        GL11.glEnable(3042);
+        GL11.glBlendFunc(770, 771);
+        textureManager.bindTexture(homeTexture);
+        GL11.glColor4f(0.95F, 0.95F, 0.95F, 1.0F);
+        tessellator.setColorRGBA(240, 240, 240, 255);
+        tessellator.startDrawingQuads();
+        for (double[] vertex : vertices) {
+            tessellator.addVertexWithUV(vertex[0], vertex[1], vertex[2], vertex[3], vertex[4]);
+        }
+        tessellator.draw();
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GL11.glDisable(3042);
+    }
+
     private void drawShellConstructionPercentage(ShellState state) {
         if (this.radialShow) {
             GL11.glPushMatrix();
-            GL11.glEnable(3042);
-            GL11.glBlendFunc(770, 771);
             GL11.glTranslatef(0.0F, 0.0F, 100.0F);
             if (state != null) {
                 if (state.buildProgress < Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
@@ -663,8 +733,6 @@ public class TickHandlerClient {
                 }
             }
 
-            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
-            GL11.glDisable(3042);
             GL11.glPopMatrix();
         }
     }
@@ -735,11 +803,7 @@ public class TickHandlerClient {
     private void drawEntityOnScreen(ShellState state, EntityLivingBase ent, int posX, int posY, float scale, float par4,
         float par5, float renderTick, boolean isSelected) {
         if (ent != null) {
-            boolean hideGui = Minecraft.getMinecraft().gameSettings.hideGUI;
-            Minecraft.getMinecraft().gameSettings.hideGUI = true;
-            GL11.glEnable(2903);
             GL11.glPushMatrix();
-            GL11.glDisable(3008);
             GL11.glTranslatef(posX, posY, 50.0F);
             if (Sync.config.getInt("showAllShellInfoInGui") == 2) {
                 GL11.glTranslatef(-8.0F, 0.0F, 0.0F);
@@ -800,17 +864,20 @@ public class TickHandlerClient {
             ent.rotationYawHead = f5;
             GL11.glPopMatrix();
             RenderHelper.disableStandardItemLighting();
+            GL11.glEnable(3042);
+            GL11.glBlendFunc(770, 771);
             GL11.glPushMatrix();
             GL11.glTranslatef(posX, posY, 50.0F);
             this.drawShellInfo(state, isSelected);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             this.drawShellConstructionPercentage(state);
             GL11.glPopMatrix();
-            GL11.glEnable(3008);
+            GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+            GL11.glDisable(3042);
             GL11.glDisable(32826);
             OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
             GL11.glDisable(3553);
             OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
-            Minecraft.getMinecraft().gameSettings.hideGUI = hideGui;
         }
     }
 }

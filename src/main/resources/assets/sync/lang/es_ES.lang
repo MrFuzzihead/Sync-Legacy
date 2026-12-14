@@ -73,3 +73,4 @@ sync.config.prop.keepInventoryOnSync.comment=Conservar el inventario que lleva e
 chat.sync.radial.empty=No hay cascarones disponibles.
 chat.sync.targetUnavailable=El cascarón de destino no está disponible.
 chat.sync.targetChunkUnloaded=Advertencia: El chunk de destino no está cargado. Se cargará ahora.
+chat.sync.confirmChunkUnloaded=El chunk de destino no está cargado. Sincroniza de nuevo dentro de 5 segundos para continuar de todos modos.
