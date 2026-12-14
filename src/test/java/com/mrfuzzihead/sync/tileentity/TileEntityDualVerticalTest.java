@@ -415,6 +415,43 @@ public class TileEntityDualVerticalTest {
     }
 
     @Test
+    public void facingYawMatchesThePlacementFaces() {
+        assertEquals(-180.0F, TileEntityDualVertical.facingYaw(0), 0.0F);
+        assertEquals(-90.0F, TileEntityDualVertical.facingYaw(1), 0.0F);
+        assertEquals(0.0F, TileEntityDualVertical.facingYaw(2), 0.0F);
+        assertEquals(90.0F, TileEntityDualVertical.facingYaw(3), 0.0F);
+
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.face = 3;
+        assertEquals(90.0F, tile.getFacingYaw(), 0.0F);
+    }
+
+    @Test
+    public void markPairForUpdateMarksBothHalves() {
+        TestDualVertical bottom = createTile(4, 64, 4);
+        bottom.markPairForUpdate();
+        verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
+        verify(this.world, times(1)).markBlockForUpdate(4, 65, 4);
+
+        TestDualVertical top = createTile(4, 65, 4);
+        World topWorld = mock(World.class);
+        top.setWorldObj(topWorld);
+        top.top = true;
+        top.markPairForUpdate();
+        verify(topWorld, times(1)).markBlockForUpdate(4, 65, 4);
+        verify(topWorld, times(1)).markBlockForUpdate(4, 64, 4);
+    }
+
+    @Test
+    public void notifyBlockUpdateNotifiesTheBlockState() {
+        TestDualVertical tile = createTile(4, 64, 4);
+
+        tile.notifyBlockUpdate();
+
+        verify(this.world, times(1)).func_147453_f(4, 64, 4, null);
+    }
+
+    @Test
     public void getBuildProgressIsZeroWithoutPlayerAndConfigValueOtherwise() {
         TestDualVertical tile = createTile(0, 0, 0);
 

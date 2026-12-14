@@ -73,7 +73,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
-| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 · M3 REF-9 · M4 REF-14/15 · M5 block coverage · M6 gameTest step queue | in progress (M1 complete) | `spotlessCheck`, `check`, `gameTestServer` (63/63) | 72.0 % line / 56.1 % branch; 390 unit tests |
+| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage · M6 gameTest step queue | in progress | `spotlessCheck`, `check` (394 tests), `gameTestServer` (63/63) | 72.4 % line / 56.2 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -168,11 +168,11 @@ The queue adds at most one tick of latency to a sync request, which the client's
 | Milestone | State | Verification |
 |---|---|---|
 | M1 — PERF-6 description-packet split | ✅ complete | `check` (390 tests), `gameTestServer` 63/63 |
-| M2 — REF-7/REF-12 model extraction with golden equivalence | in progress | golden oracle committed; refactor not started |
-| M3 — REF-9 resync sequence naming | pending | — |
-| M4 — REF-14/REF-15 facing/block-update helpers | pending | — |
-| M5 — block death-path coverage | pending | — |
-| M6 — in-game tick step runner | pending | — |
+| M2 — REF-7/REF-12 model extraction with golden equivalence | ✅ complete | golden hashes unchanged (41/52/17/864 renderers) |
+| M3 — REF-9 resync sequence naming | ✅ complete | 10 existing resync assertions untouched, +1 timeline test |
+| M4 — REF-14/REF-15 facing/block-update helpers | ✅ complete | 20 yaw sites + 8 pair sites + 8 notify sites; 394 tests |
+| M5 — block death-path coverage | in progress | — |
+| M6 — in-game tick step runner | in progress | — |
 
 #### M1 — description-packet split (PERF-6) ✅
 
@@ -187,6 +187,35 @@ The queue adds at most one tick of latency to a sync request, which the client's
 **Correction found during M1:** the first slim-tag implementation dropped `super.writeToNBT`, which silently removed `x/y/z` and `id`;
 the client would have rebuilt every shell at (0,0,0) and `createAndLoadEntity` would have failed. The unit and in-game
 checks now pin those keys explicitly.
+
+#### M2 — model extraction with golden equivalence (REF-7, REF-12) ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| `ModelShellBase` | Owns the shared frame renderers (18 stanzas), `setRotation`, `buildFrame()` and `renderDoors()` that both shell models carried as identical copies. Subclass-specific fields (e.g. `backWall`) stay in the subclass. | Golden hashes for `ModelShellConstructor` and `ModelShellStorage` unchanged (41 and 52 renderers) |
+| `ModelPixel` | Four pixel-builder loops collapse into `buildPixels(sizeX, sizeY, sizeZ, out, mirror)`; slot formula, texture ternaries, mirror flag and texture offsets unchanged. | Golden hash unchanged (864 renderers/boxes) |
+| Oracle | `ModelStructureDump` flattens every renderer public field, box corner and quad texture coordinate, sorts the renderer lines and hashes them; goldens were generated from the pre-refactor code. | `ModelStructureGoldenTest` (4 tests) |
+
+#### M3 — resync timeline named (REF-9) ✅
+
+`RESYNC_START/ARRIVE/DOOR/SNAPSHOT/MARKER/DONE/ABORT` replace the bare `120/60/40/30/25/0/-10` in
+`TileEntityDualVertical`, `PacketSyncRequest` and `EventHandler`; each boundary body moved verbatim into
+`onResyncArrive/Door/Snapshot/Marker/Done/Abort`. The `canSavePlayer = 60` cooldown and the storage
+`occupationTime = 40` were deliberately left numeric because they are different counters. All 10 existing resync
+assertions are unchanged; `resyncTimelineConstantsMatchTheDocumentedSequence` pins the values.
+
+#### M4 — facing and block-update helpers (REF-14, REF-15) ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| Yaw | `TileEntityDualVertical.facingYaw(int)` is the single source of `(face - 2) * 90.0F`; `getFacingYaw()` on the dual-vertical and treadmill TEs delegate. All 20 raw sites now call it (packets use the static form). | `facingYawMatchesThePlacementFaces` (faces 0-3) |
+| Pair update | `markPairForUpdate(TileEntityDualVertical)` / `markPairForUpdate(World, x, y, z, top)` replace the eight `(x,y,z)` + `(x,y+1,z)` pairs; the partner is `y-1` for a top half instead of always `y+1`. | `markPairForUpdateMarksBothHalves`; every existing `markBlockForUpdate` count assertion unchanged |
+| State notify | `notifyBlockUpdate()` replaces the eight `func_147453_f` blocks. | `notifyBlockUpdateNotifiesTheBlockState`; existing shell suites unchanged |
+
+**Mockito constraint found during M4:** a helper called on a *mocked* tile entity is stubbed, so its world writes never
+happen. The call sites that hold mocks in the tests (`ShellHandler`, `PacketSyncRequest`, `EventHandler`) therefore
+use the static forms, while real instances use the delegating instance methods. That kept every existing
+`markBlockForUpdate` assertion intact instead of rewriting them.
 
 
 ---

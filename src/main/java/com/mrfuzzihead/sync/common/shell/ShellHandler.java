@@ -52,10 +52,7 @@ public class ShellHandler {
             playerShells.remove(playerName, dualVertical);
             ChunkLoadHandler.removeShellAsChunkloader(dualVertical);
             dualVertical.reset();
-            dualVertical.getWorldObj()
-                .markBlockForUpdate(dualVertical.xCoord, dualVertical.yCoord, dualVertical.zCoord);
-            dualVertical.getWorldObj()
-                .markBlockForUpdate(dualVertical.xCoord, dualVertical.yCoord + 1, dualVertical.zCoord);
+            TileEntityDualVertical.markPairForUpdate(dualVertical);
         } else {
             Sync.logger.log(
                 Level.WARN,

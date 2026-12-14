@@ -163,8 +163,7 @@ public class PacketSyncRequest extends AbstractPacket {
                             ((EntityPlayerMP) player).theItemInWorldManager.getGameType()
                                 .getID());
                         ss.setPlayerNBT(tag);
-                        worldOri.markBlockForUpdate(ss.xCoord, ss.yCoord, ss.zCoord);
-                        worldOri.markBlockForUpdate(ss.xCoord, ss.yCoord + 1, ss.zCoord);
+                        TileEntityDualVertical.markPairForUpdate(worldOri, ss.xCoord, ss.yCoord, ss.zCoord, ss.top);
                     }
 
                     PacketHandler.sendToPlayer(

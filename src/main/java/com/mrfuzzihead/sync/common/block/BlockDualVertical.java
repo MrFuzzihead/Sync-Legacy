@@ -152,11 +152,7 @@ public class BlockDualVertical extends BlockContainer {
                                 Sync.config.getInt("damageGivenOnShellConstruction")));
                     }
 
-                    world.markBlockForUpdate(shellConstructor.xCoord, shellConstructor.yCoord, shellConstructor.zCoord);
-                    world.markBlockForUpdate(
-                        shellConstructor.xCoord,
-                        shellConstructor.yCoord + 1,
-                        shellConstructor.zCoord);
+                    shellConstructor.markPairForUpdate();
                     return true;
                 }
 
@@ -166,14 +162,7 @@ public class BlockDualVertical extends BlockContainer {
                         shellConstructor.constructionProgress = Sync.config
                             .getSessionInt("shellConstructionPowerRequirement");
                         ShellHandler.updatePlayerOfShells(player, null, true);
-                        world.markBlockForUpdate(
-                            shellConstructor.xCoord,
-                            shellConstructor.yCoord,
-                            shellConstructor.zCoord);
-                        world.markBlockForUpdate(
-                            shellConstructor.xCoord,
-                            shellConstructor.yCoord + 1,
-                            shellConstructor.zCoord);
+                        shellConstructor.markPairForUpdate();
                     }
 
                     return true;
@@ -192,8 +181,7 @@ public class BlockDualVertical extends BlockContainer {
                                 player.setCurrentItemOrArmor(0, null);
                             }
 
-                            world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord, shellStorage.zCoord);
-                            world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord + 1, shellStorage.zCoord);
+                            shellStorage.markPairForUpdate();
                             if (!world.isRemote) {
                                 EntityPlayerMP entityPlayerMP = FMLCommonHandler.instance()
                                     .getMinecraftServerInstance()
@@ -252,7 +240,7 @@ public class BlockDualVertical extends BlockContainer {
                                     treadmill.getMidCoord(0),
                                     treadmill.yCoord + 0.175,
                                     treadmill.getMidCoord(1),
-                                    (treadmill.face - 2) * 90.0F,
+                                    treadmill.getFacingYaw(),
                                     0.0F);
                                 world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
                                 entityliving.clearLeashed(true, !player.capabilities.isCreativeMode);
@@ -280,7 +268,7 @@ public class BlockDualVertical extends BlockContainer {
                             treadmill.getMidCoord(0),
                             treadmill.yCoord + 0.175,
                             treadmill.getMidCoord(1),
-                            (treadmill.face - 2) * 90.0F,
+                            treadmill.getFacingYaw(),
                             0.0F);
                         world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
                         return true;
@@ -345,13 +333,12 @@ public class BlockDualVertical extends BlockContainer {
                             } else {
                                 PacketHandler
                                     .sendToPlayer(Sync.channels, new PacketPlayerEnterStorage(x, y, z), player);
-                                player.setLocationAndAngles(x + 0.5, y, z + 0.5, (shellStorage.face - 2) * 90.0F, 0.0F);
+                                player.setLocationAndAngles(x + 0.5, y, z + 0.5, shellStorage.getFacingYaw(), 0.0F);
                             }
 
                             shellStorage.setPlayerName(player.getCommandSenderName());
                             shellStorage.occupied = true;
-                            world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord, shellStorage.zCoord);
-                            world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord + 1, shellStorage.zCoord);
+                            shellStorage.markPairForUpdate();
                         }
                     }
                 }
@@ -532,7 +519,7 @@ public class BlockDualVertical extends BlockContainer {
                             (WorldServer) world,
                             EntityHelperBase.getSimpleGameProfileFromName(dualVertical.getPlayerName()));
                         fake.readFromNBT(dualVertical.getPlayerNBT());
-                        fake.setLocationAndAngles(x + 0.5, y, z + 0.5, (dualVertical.face - 2) * 90.0F, 0.0F);
+                        fake.setLocationAndAngles(x + 0.5, y, z + 0.5, dualVertical.getFacingYaw(), 0.0F);
                         fake.captureDrops = true;
                         fake.capturedDrops.clear();
                         fake.inventory.dropAllItems();

@@ -5,6 +5,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 
 import cpw.mods.fml.relauncher.Side;
@@ -48,7 +49,12 @@ public class PacketPlayerEnterStorage extends AbstractPacket {
         TileEntity te = mc.theWorld.getTileEntity(this.x, this.y, this.z);
         if (te instanceof TileEntityShellStorage) {
             TileEntityShellStorage ss = (TileEntityShellStorage) te;
-            mc.thePlayer.setLocationAndAngles(ss.xCoord + 0.5, ss.yCoord, ss.zCoord + 0.5, (ss.face - 2) * 90.0F, 0.0F);
+            mc.thePlayer.setLocationAndAngles(
+                ss.xCoord + 0.5,
+                ss.yCoord,
+                ss.zCoord + 0.5,
+                TileEntityDualVertical.facingYaw(ss.face),
+                0.0F);
             Sync.proxy.tickHandlerClient.lockedStorage = ss;
             Sync.proxy.tickHandlerClient.lockTime = 5;
             Sync.proxy.tickHandlerClient.radialShow = true;

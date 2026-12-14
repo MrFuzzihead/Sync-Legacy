@@ -101,7 +101,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                                 this.getMidCoord(0),
                                 this.yCoord + 0.175,
                                 this.getMidCoord(1),
-                                (this.face - 2) * 90.0F,
+                                this.getFacingYaw(),
                                 0.0F);
                             this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
                             break;
@@ -138,7 +138,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                     this.getMidCoord(0),
                     this.yCoord + 0.175,
                     this.getMidCoord(1),
-                    (this.face - 2) * 90.0F,
+                    this.getFacingYaw(),
                     0.0F);
                 this.timeRunning++;
                 if (this.timeRunning > 12000) {
@@ -199,7 +199,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                         this.getMidCoord(0),
                         this.yCoord + 0.175,
                         this.getMidCoord(1),
-                        (this.face - 2) * 90.0F,
+                        this.getFacingYaw(),
                         0.0F);
                     aabb = this.latchedEnt.boundingBox.contract(0.1, 0.1, 0.1);
                     list = this.worldObj.getEntitiesWithinAABB(EntityLivingBase.class, aabb);
@@ -260,7 +260,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                     this.getMidCoord(0),
                     this.yCoord + 0.175,
                     this.getMidCoord(1),
-                    (this.face - 2) * 90.0F,
+                    this.getFacingYaw(),
                     0.0F);
                 this.latchedEnt.getNavigator()
                     .clearPathEntity();
@@ -289,7 +289,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
                         this.getMidCoord(0),
                         this.yCoord + 0.175,
                         this.getMidCoord(1),
-                        (this.face - 2) * 90.0F,
+                        this.getFacingYaw(),
                         0.0F);
                     this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
                     break;
@@ -438,6 +438,11 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
 
             return power;
         }
+    }
+
+    /** Yaw this treadmill faces. */
+    public float getFacingYaw() {
+        return TileEntityDualVertical.facingYaw(this.face);
     }
 
     public void setup(TileEntityTreadmill sc, boolean b, int face2) {

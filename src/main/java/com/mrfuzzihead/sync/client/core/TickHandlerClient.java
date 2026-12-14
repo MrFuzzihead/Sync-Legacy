@@ -112,7 +112,7 @@ public class TickHandlerClient {
                             this.lockedStorage.xCoord + 0.5,
                             this.lockedStorage.yCoord,
                             this.lockedStorage.zCoord + 0.5,
-                            (this.lockedStorage.face - 2) * 90.0F,
+                            this.lockedStorage.getFacingYaw(),
                             0.0F);
                     }
                 }

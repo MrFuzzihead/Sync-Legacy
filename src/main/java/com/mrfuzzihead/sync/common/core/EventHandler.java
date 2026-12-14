@@ -216,16 +216,7 @@ public class EventHandler {
                 tileEntityDualVertical.resyncPlayer = TileEntityDualVertical.RESYNC_ABORT;
                 if (tileEntityDualVertical.resyncOrigin != null) {
                     tileEntityDualVertical.reset();
-                    tileEntityDualVertical.getWorldObj()
-                        .markBlockForUpdate(
-                            tileEntityDualVertical.xCoord,
-                            tileEntityDualVertical.yCoord,
-                            tileEntityDualVertical.zCoord);
-                    tileEntityDualVertical.getWorldObj()
-                        .markBlockForUpdate(
-                            tileEntityDualVertical.xCoord,
-                            tileEntityDualVertical.yCoord + 1,
-                            tileEntityDualVertical.zCoord);
+                    TileEntityDualVertical.markPairForUpdate(tileEntityDualVertical);
                 }
             }
 

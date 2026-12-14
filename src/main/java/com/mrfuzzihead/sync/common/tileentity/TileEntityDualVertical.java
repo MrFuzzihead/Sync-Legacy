@@ -185,7 +185,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
                             this.xCoord,
                             this.yCoord,
                             this.zCoord,
-                            (this.face - 2) * 90.0F,
+                            this.getFacingYaw(),
                             0.0F));
                 player = FMLCommonHandler.instance()
                     .getMinecraftServerInstance()
@@ -197,18 +197,14 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
                         this.xCoord + 0.5,
                         this.yCoord,
                         this.zCoord + 0.5,
-                        (this.face - 2) * 90.0F,
+                        this.getFacingYaw(),
                         0.0F);
                     this.worldObj.updateEntityWithOptionalForce(player, false);
                     player.fallDistance = 0.0F;
                 }
             } else {
-                player.setLocationAndAngles(
-                    this.xCoord + 0.5,
-                    this.yCoord,
-                    this.zCoord + 0.5,
-                    (this.face - 2) * 90.0F,
-                    0.0F);
+                player
+                    .setLocationAndAngles(this.xCoord + 0.5, this.yCoord, this.zCoord + 0.5, this.getFacingYaw(), 0.0F);
                 player.fallDistance = 0.0F;
             }
 
@@ -241,8 +237,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
             shellConstructor.doorOpen = true;
         }
 
-        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-        this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord + 1, this.zCoord);
+        this.markPairForUpdate();
     }
 
     /**
@@ -276,7 +271,7 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
                         this.xCoord + 0.5,
                         this.yCoord,
                         this.zCoord + 0.5,
-                        (this.face - 2) * 90.0F,
+                        this.getFacingYaw(),
                         0.0F);
                     dummy.fallDistance = 0.0F;
                     dummy.clonePlayer(player, false);
@@ -423,6 +418,67 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         }
 
         return count == neighbours.length ? neighbours : Arrays.copyOf(neighbours, count);
+    }
+
+    /** Yaw a unit faces, derived from its placement face (0-3). */
+    public static float facingYaw(int face) {
+        return (face - 2) * 90.0F;
+    }
+
+    /** Yaw this unit faces. */
+    public float getFacingYaw() {
+        return facingYaw(this.face);
+    }
+
+    /**
+     * Marks this unit's block and its partner half for a render update. The partner is above a bottom half and below
+     * a top half, so a unit that is addressed directly always refreshes the half it belongs to.
+     */
+    public void markPairForUpdate() {
+        markPairForUpdate(this);
+    }
+
+    /**
+     * Marks a unit and its partner half for a render update. Static so call sites that hold a mocked tile entity in
+     * tests still issue the two world updates.
+     */
+    public static void markPairForUpdate(TileEntityDualVertical dualVertical) {
+        if (dualVertical == null) {
+            return;
+        }
+
+        markPairForUpdate(
+            dualVertical.getWorldObj(),
+            dualVertical.xCoord,
+            dualVertical.yCoord,
+            dualVertical.zCoord,
+            dualVertical.top);
+    }
+
+    /**
+     * Marks the block at {@code (x, y, z)} and its partner half for a render update, using the supplied world. Call
+     * sites that already hold the world use this form.
+     */
+    public static void markPairForUpdate(World world, int x, int y, int z, boolean top) {
+        if (world == null) {
+            return;
+        }
+
+        world.markBlockForUpdate(x, y, z);
+        world.markBlockForUpdate(x, y + (top ? -1 : 1), z);
+    }
+
+    /** Notifies neighbours that this unit's block state changed, the same call as {@code func_147453_f}. */
+    public void notifyBlockUpdate() {
+        if (this.worldObj == null) {
+            return;
+        }
+
+        this.worldObj.func_147453_f(
+            this.xCoord,
+            this.yCoord,
+            this.zCoord,
+            this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
     }
 
     public float getBuildProgress() {

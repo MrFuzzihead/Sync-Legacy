@@ -75,7 +75,7 @@ public class PacketUpdatePlayerOnZoomFinish extends AbstractPacket {
                 origin.xCoord + 0.5D,
                 origin.yCoord,
                 origin.zCoord + 0.5D,
-                (origin.face - 2) * 90.0F,
+                TileEntityDualVertical.facingYaw(origin.face),
                 0.0F);
             player.fallDistance = 0.0F;
         }

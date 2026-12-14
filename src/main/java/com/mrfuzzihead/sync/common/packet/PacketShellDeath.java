@@ -54,8 +54,8 @@ public class PacketShellDeath extends AbstractPacket {
             if (te instanceof TileEntityDualVertical) {
                 EntityShellDestruction sd = new EntityShellDestruction(
                     mc.theWorld,
-                    (this.face - 2) * 90.0F,
-                    (this.face - 2) * 90.0F,
+                    TileEntityDualVertical.facingYaw(this.face),
+                    TileEntityDualVertical.facingYaw(this.face),
                     0.0F,
                     0.0F,
                     0.0F,

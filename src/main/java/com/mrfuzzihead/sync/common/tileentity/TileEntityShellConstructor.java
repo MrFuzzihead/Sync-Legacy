@@ -54,11 +54,7 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
             }
 
             if (this.worldObj.getWorldTime() % 40L == 0L) {
-                this.worldObj.func_147453_f(
-                    this.xCoord,
-                    this.yCoord,
-                    this.zCoord,
-                    this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                this.notifyBlockUpdate();
             }
         }
 

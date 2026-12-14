@@ -36,11 +36,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                 this.playerInstance.readFromNBT(this.playerNBT);
             }
 
-            this.worldObj.func_147453_f(
-                this.xCoord,
-                this.yCoord,
-                this.zCoord,
-                this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+            this.notifyBlockUpdate();
         }
 
         if (this.top && this.pair != null) {
@@ -65,21 +61,13 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                     this.occupied = false;
                     this.playerName = "";
                     this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                    this.worldObj.func_147453_f(
-                        this.xCoord,
-                        this.yCoord,
-                        this.zCoord,
-                        this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                    this.notifyBlockUpdate();
                 }
             } else {
                 this.occupied = false;
                 this.playerName = "";
                 this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                this.worldObj.func_147453_f(
-                    this.xCoord,
-                    this.yCoord,
-                    this.zCoord,
-                    this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                this.notifyBlockUpdate();
             }
         }
 
@@ -89,11 +77,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                 if (this.vacating) {
                     if (!this.worldObj.isRemote && !this.top) {
                         this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
-                        this.worldObj.func_147453_f(
-                            this.xCoord,
-                            this.yCoord,
-                            this.zCoord,
-                            this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                        this.notifyBlockUpdate();
                         ShellHandler.removeShell(this.playerName, this);
                     }
 
@@ -108,11 +92,7 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                     && !this.top
                     && !ShellHandler.isShellAlreadyRegistered(this)) {
                         ShellHandler.addShell(this.playerName, this, true);
-                        this.worldObj.func_147453_f(
-                            this.xCoord,
-                            this.yCoord,
-                            this.zCoord,
-                            this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                        this.notifyBlockUpdate();
                     }
             }
         }
@@ -121,21 +101,13 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
             if (!this.isPowered() && ShellHandler.isShellAlreadyRegistered(this)) {
                 ShellHandler.removeShell(this.playerName, this);
                 this.hasPower = false;
-                this.worldObj.func_147453_f(
-                    this.xCoord,
-                    this.yCoord,
-                    this.zCoord,
-                    this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                this.notifyBlockUpdate();
             } else if (this.playerNBT.hasKey("Inventory") && this.isPowered()
                 && !this.playerName.equalsIgnoreCase("")
                 && !ShellHandler.isShellAlreadyRegistered(this)) {
                     ShellHandler.addShell(this.playerName, this, true);
                     this.hasPower = true;
-                    this.worldObj.func_147453_f(
-                        this.xCoord,
-                        this.yCoord,
-                        this.zCoord,
-                        this.worldObj.getBlock(this.xCoord, this.yCoord, this.zCoord));
+                    this.notifyBlockUpdate();
                 }
 
             if (this.powerAmount() >= Sync.config.getInt("shellStoragePowerRequirement") && !this.hasPower) {
