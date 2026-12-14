@@ -559,12 +559,12 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 
 | ID | Refactor | Why | Blast radius | Effort |
 |---|---|---|---|---|
-| REF-7 | **Collapse the shell models into a `ModelShellBase`** — 49 identical lines of `base`/`ceiling`/skirt renderers plus three byte-identical `setRotation` copies | ~120 duplicated lines; the door animation math is currently three copies that can drift | 3 files, zero tests | M |
+| REF-7 | **Collapse the shell models into a `ModelShellBase`** — 49 identical lines of `base`/`ceiling`/skirt renderers plus three byte-identical `setRotation` copies | ~120 duplicated lines; the door animation math is currently three copies that can drift | ✅ **Done (batch 6)** — golden hashes unchanged | M |
 | REF-8 | **Extract the radial selection into a pure function** (`pick(shells, deltaX, deltaY, lockedStorage, allowCrossDim, currentDim)`) | The same 25 lines exist in `EventHandler:81-115` and `TickHandlerClient:321-352`, including BUG-2 twice | ✅ **Done (batch 1)** as `RadialMenuSelection` | M |
-| REF-9 | **Name the resync sequence** — replace the `60/40/30/25/0/-10` cascade with constants and per-step hooks (`onResyncTick60`, `onOccupied`), removing four `getClass() == …` casts | 230-line method; the hardest code in the mod to reason about, and the one with no tests | 4 test classes, no wire change | L |
+| REF-9 | **Name the resync sequence** — replace the `60/40/30/25/0/-10` cascade with constants and per-step hooks (`onResyncTick60`, `onOccupied`), removing four `getClass() == …` casts | 230-line method; the hardest code in the mod to reason about, and the one with no tests | ✅ **Done (batch 6)** — `RESYNC_*` + `onResync*`; assertions unchanged | L |
 | REF-10 | **Move block game logic onto the tile entities** — `onBlockActivated` is 171 lines doing three unrelated jobs, `breakBlock` is 143 lines | `BlockDualVertical` has 34 `instanceof` checks and reaches into `latchedEnt` directly; one `getShellAt()` helper replaces 5 copies of the "look at `y±1` and cast" block | `BlockDualVerticalTest` (26 tests) retargets | L |
 | REF-11 | **Shared energy-handler base** for the three powered TEs (`receiveEnergy` differs only in the cap) | Three copies of `extractEnergy`/`getEnergyStored`/`getMaxEnergyStored`/`canConnectEnergy` | 2 test classes; keep `@Optional` annotations on the concrete classes | M |
-| REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | none | S/M |
+| REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | ✅ **Done (batch 6)** — `buildPixels(...)`; golden hash unchanged | S/M |
 | REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | all 10 packet tests + `CommonProxyTest:180` | M |
 
 **Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. `acceptableRemoteVersions` does not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
@@ -572,8 +572,8 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 ### 4.3 Mechanical cleanup (one batchable commit)
 
 - Delete REF-1..REF-6. — ✅ **done (batch 3)**.
-- **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files). — still open.
-- **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls. — still open.
+- **REF-14** `getFacingYaw()` for the 18 copies of `(face - 2) * 90.0F` (7 files). — ✅ **done (batch 6)**.
+- **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls. — ✅ **done (batch 6)**.
 - **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). — ✅ **done (batch 3)**.
 - **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change. — ✅ **done (batch 5)**.
 - **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`. — ✅ **partly done (batch 5)**: the first two; the map retype needs `TileEntityTreadmill` and `Class<?>[]` does not compile against the varargs signature.
