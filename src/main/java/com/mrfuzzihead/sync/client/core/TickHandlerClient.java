@@ -28,6 +28,7 @@ import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
 import com.mrfuzzihead.sync.client.model.ModelShellConstructor;
+import com.mrfuzzihead.sync.client.render.RenderShellDestruction;
 import com.mrfuzzihead.sync.client.render.TileRendererDualVertical;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketUpdatePlayerOnZoomFinish;
@@ -38,6 +39,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.ClientTickEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.Phase;
 import cpw.mods.fml.common.gameevent.TickEvent.RenderTickEvent;
+import cpw.mods.fml.common.network.FMLNetworkEvent;
 import ichun.common.core.network.PacketHandler;
 
 public class TickHandlerClient {
@@ -68,6 +70,22 @@ public class TickHandlerClient {
     public TileEntityShellStorage lockedStorage = null;
     public ArrayList<ShellState> shells = new ArrayList<>();
     public ModelShellConstructor modelShellConstructor = new ModelShellConstructor();
+
+    private List<ShellState> radialShellsCache = null;
+    private ArrayList<ShellState> radialShellsCacheSource = null;
+    private int radialShellsCacheDimension;
+    private int radialShellsCacheAllowCrossDim;
+    private TileEntityShellStorage radialShellsCacheOrigin;
+    private int radialShellsCacheOriginX;
+    private int radialShellsCacheOriginY;
+    private int radialShellsCacheOriginZ;
+    private int radialShellsCacheOriginDimension;
+    private ShellState[] radialShellsCacheSnapshot = new ShellState[0];
+    private String[] radialShellsCacheDimNames = new String[0];
+    private boolean[] radialShellsCacheConstructors = new boolean[0];
+    private boolean[] radialShellsCacheHasPlayer = new boolean[0];
+    private boolean radialShellsDirty = true;
+    int radialShellsRebuildCount;
     public HashMap<String, Integer> refusePlayerRender = new HashMap<>();
     public boolean forceRender;
     public ResourceLocation txHome = new ResourceLocation("sync", "textures/icon/home.png");
@@ -301,13 +319,9 @@ public class TickHandlerClient {
                     GL11.glDepthMask(true);
                     GL11.glEnable(2929);
                     GL11.glEnable(3008);
-                    ArrayList<ShellState> orderedShells = new ArrayList<>(this.shells);
-                    Collections.sort(orderedShells);
-                    List<ShellState> selectedShells = RadialMenuSelection.visibleShells(
-                        orderedShells,
-                        this.lockedStorage,
-                        Sync.config.getSessionInt("allowCrossDimensional"),
-                        mc.theWorld.provider.dimensionId);
+                    List<ShellState> selectedShells = this.getRadialShells(
+                        mc.theWorld.provider.dimensionId,
+                        Sync.config.getSessionInt("allowCrossDimensional"));
 
                     ShellState selected = null;
                     Sync.proxy.tickHandlerClient.forceRender = true;
@@ -338,6 +352,121 @@ public class TickHandlerClient {
                 }
             }
         }
+    }
+
+    /**
+     * Forces the radial shell cache to be rebuilt on the next read. The cache also detects shell list mutations on its
+     * own, so packet handlers do not need to call this; it exists for callers that know the inputs changed.
+     */
+    public void markShellsDirty() {
+        this.radialShellsDirty = true;
+    }
+
+    /**
+     * Returns the sorted, visibility-filtered shell list for the radial menu. The result is cached and only rebuilt
+     * when the filter inputs, the origin shell, or the backing shell list contents change, so the render path does not
+     * copy and sort the list every frame. Callers must treat the returned list as read-only.
+     *
+     * @param currentDimension      the dimension the player is currently in
+     * @param allowCrossDimensional the session setting: 0 hides other dimensions, 1 allows End only, 2 allows all
+     */
+    public List<ShellState> getRadialShells(int currentDimension, int allowCrossDimensional) {
+        if (!this.isRadialShellsCacheValid(currentDimension, allowCrossDimensional)) {
+            this.rebuildRadialShellsCache(currentDimension, allowCrossDimensional);
+        }
+
+        return this.radialShellsCache;
+    }
+
+    @SubscribeEvent
+    public void onClientDisconnect(FMLNetworkEvent.ClientDisconnectionFromServerEvent event) {
+        RenderShellDestruction.clearSkinCaches();
+        this.markShellsDirty();
+    }
+
+    private boolean isRadialShellsCacheValid(int currentDimension, int allowCrossDimensional) {
+        if (this.radialShellsDirty || this.radialShellsCache == null || this.radialShellsCacheSource != this.shells) {
+            return false;
+        }
+
+        if (this.radialShellsCacheDimension != currentDimension
+            || this.radialShellsCacheAllowCrossDim != allowCrossDimensional
+            || this.radialShellsCacheOrigin != this.lockedStorage) {
+            return false;
+        }
+
+        TileEntityShellStorage origin = this.lockedStorage;
+        int originX = origin == null ? 0 : origin.xCoord;
+        int originY = origin == null ? 0 : origin.yCoord;
+        int originZ = origin == null ? 0 : origin.zCoord;
+        int originDimension = origin == null || origin.getWorldObj() == null || origin.getWorldObj().provider == null
+            ? Integer.MIN_VALUE
+            : origin.getWorldObj().provider.dimensionId;
+        if (this.radialShellsCacheOriginX != originX || this.radialShellsCacheOriginY != originY
+            || this.radialShellsCacheOriginZ != originZ
+            || this.radialShellsCacheOriginDimension != originDimension) {
+            return false;
+        }
+
+        int size = this.shells.size();
+        if (this.radialShellsCacheSnapshot.length != size) {
+            return false;
+        }
+
+        for (int i = 0; i < size; i++) {
+            ShellState state = this.shells.get(i);
+            String dimName = state == null ? null : state.dimName;
+            if (this.radialShellsCacheSnapshot[i] != state
+                || this.radialShellsCacheConstructors[i] != (state != null && state.isConstructor)
+                || this.radialShellsCacheHasPlayer[i] != (state != null && state.playerState != null)
+                || !equalStrings(this.radialShellsCacheDimNames[i], dimName)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void rebuildRadialShellsCache(int currentDimension, int allowCrossDimensional) {
+        ArrayList<ShellState> orderedShells = new ArrayList<>(this.shells);
+        Collections.sort(orderedShells);
+        List<ShellState> visibleShells = RadialMenuSelection
+            .visibleShells(orderedShells, this.lockedStorage, allowCrossDimensional, currentDimension);
+
+        int size = this.shells.size();
+        ShellState[] snapshot = new ShellState[size];
+        String[] dimNames = new String[size];
+        boolean[] constructors = new boolean[size];
+        boolean[] hasPlayer = new boolean[size];
+        for (int i = 0; i < size; i++) {
+            ShellState state = this.shells.get(i);
+            snapshot[i] = state;
+            dimNames[i] = state == null ? null : state.dimName;
+            constructors[i] = state != null && state.isConstructor;
+            hasPlayer[i] = state != null && state.playerState != null;
+        }
+
+        TileEntityShellStorage origin = this.lockedStorage;
+        this.radialShellsCache = visibleShells;
+        this.radialShellsCacheSource = this.shells;
+        this.radialShellsCacheDimension = currentDimension;
+        this.radialShellsCacheAllowCrossDim = allowCrossDimensional;
+        this.radialShellsCacheOrigin = origin;
+        this.radialShellsCacheOriginX = origin == null ? 0 : origin.xCoord;
+        this.radialShellsCacheOriginY = origin == null ? 0 : origin.yCoord;
+        this.radialShellsCacheOriginZ = origin == null ? 0 : origin.zCoord;
+        this.radialShellsCacheOriginDimension = origin == null || origin.getWorldObj() == null
+            || origin.getWorldObj().provider == null ? Integer.MIN_VALUE : origin.getWorldObj().provider.dimensionId;
+        this.radialShellsCacheSnapshot = snapshot;
+        this.radialShellsCacheDimNames = dimNames;
+        this.radialShellsCacheConstructors = constructors;
+        this.radialShellsCacheHasPlayer = hasPlayer;
+        this.radialShellsDirty = false;
+        this.radialShellsRebuildCount++;
+    }
+
+    private static boolean equalStrings(String first, String second) {
+        return first == null ? second == null : first.equals(second);
     }
 
     public void updateZoom(EntityLivingBase ent, float f, boolean revert) {

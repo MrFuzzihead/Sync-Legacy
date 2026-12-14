@@ -130,6 +130,19 @@ public class ShellStateTest {
     }
 
     @Test
+    public void tickIsNoOpAtTheRequirementEvenWithNegativePower() {
+        when(config.getSessionInt(POWER_KEY)).thenReturn(100);
+
+        ShellState state = new ShellState(0, 0, 0, 0);
+        state.buildProgress = 100.0F;
+        state.powerReceived = -5.0F;
+
+        state.tick();
+
+        assertEquals(100.0F, state.buildProgress, 0.0001F);
+    }
+
+    @Test
     public void compareToOrdersByDimensionName() {
         ShellState alpha = new ShellState(0, 0, 0, 0);
         alpha.dimName = "Alpha";

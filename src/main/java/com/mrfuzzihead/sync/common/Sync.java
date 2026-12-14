@@ -463,19 +463,39 @@ public class Sync implements IConfigUser {
     }
 
     public static void mapHardmodeRecipe() {
-        List recipes = CraftingManager.getInstance()
-            .getRecipeList();
+        // CraftingManager.getInstance() cannot initialize in a plain JVM; only this call must stay on the game side.
+        removeSyncCoreRecipes(
+            CraftingManager.getInstance()
+                .getRecipeList());
+        addHardModeRecipe();
+    }
 
+    /**
+     * Removes every shaped recipe that outputs the Sync core. Extracted so the removal rule can be tested without the
+     * vanilla crafting registry. A null list or a recipe with a null output is ignored.
+     */
+    static void removeSyncCoreRecipes(List recipes) {
+        if (recipes == null) {
+            return;
+        }
+
+        ItemStack syncCore = new ItemStack(itemSyncCore);
         for (int i = recipes.size() - 1; i >= 0; i--) {
             if (recipes.get(i) instanceof ShapedRecipes) {
                 ShapedRecipes recipe = (ShapedRecipes) recipes.get(i);
-                if (recipe.getRecipeOutput()
-                    .isItemEqual(new ItemStack(itemSyncCore))) {
+                ItemStack output = recipe.getRecipeOutput();
+                if (output != null && output.isItemEqual(syncCore)) {
                     recipes.remove(i);
                 }
             }
         }
+    }
 
+    /**
+     * Registers the single hardmode-aware Sync core recipe. Extracted so the ingredient layout and the hardMode
+     * branch can be verified headlessly.
+     */
+    static void addHardModeRecipe() {
         GameRegistry.addRecipe(
             new ItemStack(itemSyncCore),
             new Object[] { "DLD", "QEQ", "MRM", 'D', Blocks.daylight_detector, 'L', Blocks.lapis_block, 'Q',

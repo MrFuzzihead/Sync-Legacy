@@ -20,14 +20,20 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 import net.minecraft.entity.passive.EntityChicken;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityWolf;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.crafting.ShapedRecipes;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.storage.WorldInfo;
@@ -64,6 +70,7 @@ import cpw.mods.fml.common.event.FMLPreInitializationEvent;
 import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.eventhandler.EventBus;
+import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import ichun.client.keybind.KeyBind;
 import ichun.common.core.config.Config;
@@ -220,6 +227,101 @@ public class SyncLifecycleTest {
             verify(config).updateSession(eq("hardMode"), any());
             sync.verify(Sync::mapHardmodeRecipe);
         }
+    }
+
+    // ------------------------------------------------------------------ mapHardmodeRecipe seams
+
+    @Test
+    public void removeSyncCoreRecipesRemovesOnlyMatchingShapedRecipes() {
+        Item syncCore = new Item();
+        Item other = new Item();
+        Sync.itemSyncCore = syncCore;
+
+        Object matchingRecipe = shapedRecipe(new ItemStack(syncCore));
+        Object otherOutputRecipe = shapedRecipe(new ItemStack(other));
+        Object metadataMismatchRecipe = shapedRecipe(new ItemStack(syncCore, 1, 1));
+        Object nonShapedRecipe = new Object();
+        Object nullOutputRecipe = shapedRecipe(null);
+        Object secondMatchingRecipe = shapedRecipe(new ItemStack(syncCore, 3, 0));
+
+        List<Object> recipes = new ArrayList<>(
+            Arrays.asList(
+                otherOutputRecipe,
+                matchingRecipe,
+                nonShapedRecipe,
+                null,
+                nullOutputRecipe,
+                secondMatchingRecipe,
+                metadataMismatchRecipe));
+
+        Sync.removeSyncCoreRecipes(recipes);
+
+        assertEquals(
+            Arrays.asList(otherOutputRecipe, nonShapedRecipe, null, nullOutputRecipe, metadataMismatchRecipe),
+            recipes);
+    }
+
+    @Test
+    public void removeSyncCoreRecipesToleratesNullAndEmptyLists() {
+        Sync.removeSyncCoreRecipes(null);
+        Sync.removeSyncCoreRecipes(new ArrayList<>());
+    }
+
+    @Test
+    public void addHardModeRecipeUsesBeaconWhenHardModeIsOn() {
+        assertHardModeRecipe(1, Blocks.beacon);
+    }
+
+    @Test
+    public void addHardModeRecipeUsesEnderPearlWhenHardModeIsOff() {
+        assertHardModeRecipe(0, Items.ender_pearl);
+    }
+
+    private void assertHardModeRecipe(int hardMode, Object expectedCenter) {
+        Sync.itemSyncCore = new Item();
+        when(config.getSessionInt("hardMode")).thenReturn(hardMode);
+
+        try (MockedStatic<GameRegistry> gameRegistry = Mockito.mockStatic(GameRegistry.class)) {
+            Sync.addHardModeRecipe();
+
+            ArgumentCaptor<ItemStack> output = ArgumentCaptor.forClass(ItemStack.class);
+            ArgumentCaptor<Object[]> ingredients = ArgumentCaptor.forClass(Object[].class);
+            gameRegistry.verify(() -> GameRegistry.addRecipe(output.capture(), ingredients.capture()), times(1));
+
+            assertSame(
+                Sync.itemSyncCore,
+                output.getValue()
+                    .getItem());
+            assertEquals(1, output.getValue().stackSize);
+
+            Object[] recipe = ingredients.getValue();
+            assertEquals(15, recipe.length);
+            assertEquals("DLD", recipe[0]);
+            assertEquals("QEQ", recipe[1]);
+            assertEquals("MRM", recipe[2]);
+            assertEquals(
+                new TreeSet<>(Arrays.asList('D', 'L', 'Q', 'E', 'M', 'R')),
+                new TreeSet<>(Arrays.asList(recipe[3], recipe[5], recipe[7], recipe[9], recipe[11], recipe[13])));
+            assertSame(Blocks.daylight_detector, ingredientFor(recipe, 'D'));
+            assertSame(Blocks.lapis_block, ingredientFor(recipe, 'L'));
+            assertSame(Items.quartz, ingredientFor(recipe, 'Q'));
+            assertSame(expectedCenter, ingredientFor(recipe, 'E'));
+            assertSame(Items.emerald, ingredientFor(recipe, 'M'));
+            assertSame(Blocks.redstone_block, ingredientFor(recipe, 'R'));
+        }
+    }
+
+    private static ShapedRecipes shapedRecipe(ItemStack output) {
+        return new ShapedRecipes(1, 1, new ItemStack[0], output);
+    }
+
+    private static Object ingredientFor(Object[] recipe, char key) {
+        for (int i = 3; i < recipe.length; i += 2) {
+            if (recipe[i].equals(key)) {
+                return recipe[i + 1];
+            }
+        }
+        throw new AssertionError("Missing ingredient key " + key);
     }
 
     // ------------------------------------------------------------------ serverStopped

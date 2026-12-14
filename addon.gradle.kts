@@ -113,7 +113,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
-        // Global backstop. The suite measures ~99% line / ~98% branch; the floor sits below that so a small
+        // Global backstop. The suite measures ~99.7% line / ~98.7% branch; the floor sits below that so a small
         // refactor does not fail CI, but a real regression does.
         rule {
             limit {
@@ -297,12 +297,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.90")
+                minimum = BigDecimal("0.95")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.86")
+                minimum = BigDecimal("0.97")
             }
         }
     }
@@ -311,6 +311,113 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
 // `check` runs the tests and enforces the floor, so CI catches coverage regressions.
 tasks.named("check").configure {
     dependsOn(tasks.named("jacocoTestCoverageVerification"))
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Mutation testing (PIT, hand-run; deliberately not wired into `check`)
+// ---------------------------------------------------------------------------------------------------------
+//
+// PIT 1.7.4 is the last PIT line that runs on Java 8 and supports JUnit 4 natively, so it matches the unit-test
+// toolchain above without touching the production build. The CLI artifact is run through a JavaExec task;
+// the old Gradle plugin is incompatible with Gradle 9. Run a single target with
+// `./gradlew pitest -PpitestClass=PacketBuf` or all four with `./gradlew pitestAll`.
+
+val pitestCli = configurations.create("pitestCli") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+dependencies.add("pitestCli", "org.pitest:pitest-command-line:1.7.4")
+
+// Target key -> (targetClasses, targetTests). Only the focused test classes run, not the whole 850-test suite.
+val pitestTargets: Map<String, Pair<String, String>> = mapOf(
+    "ShellRegistryData" to Pair(
+        "com.mrfuzzihead.sync.common.shell.ShellRegistryData*",
+        "com.mrfuzzihead.sync.shell.ShellRegistryDataTest"
+    ),
+    "PacketBuf" to Pair(
+        "com.mrfuzzihead.sync.common.packet.PacketBuf*",
+        "com.mrfuzzihead.sync.packet.PacketBufTest"
+    ),
+    "ShellState" to Pair(
+        "com.mrfuzzihead.sync.common.shell.ShellState",
+        "com.mrfuzzihead.sync.shell.ShellStateTest"
+    ),
+    "CommandSync" to Pair(
+        "com.mrfuzzihead.sync.common.core.CommandSync",
+        "com.mrfuzzihead.sync.core.CommandSyncTest"
+    )
+)
+
+fun registerPitestTask(taskName: String, targetKey: String): TaskProvider<JavaExec> =
+    tasks.register<JavaExec>(taskName) {
+        group = "verification"
+        description = "Runs PIT 1.7.4 mutation testing on $targetKey (hand-run; not part of check)"
+
+        val (targetClasses, targetTests) = pitestTargets.getValue(targetKey)
+
+        dependsOn(tasks.named("testClasses"))
+        classpath = configurations.named("pitestCli").get() +
+            project.extensions.getByType(SourceSetContainer::class.java).getByName("test").runtimeClasspath
+        mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
+        javaLauncher.set(
+            project.extensions.getByType(JavaToolchainService::class.java).launcherFor {
+                languageVersion.set(JavaLanguageVersion.of(8))
+            }
+        )
+
+        args(
+            "--reportDir", project.layout.buildDirectory.dir("reports/pitest/$targetKey").get().asFile.absolutePath,
+            "--targetClasses", targetClasses,
+            "--targetTests", targetTests,
+            "--sourceDirs", project.layout.projectDirectory.dir("src/main/java").asFile.absolutePath,
+            "--mutators", "DEFAULTS",
+            "--outputFormats", "XML,HTML",
+            "--timestampedReports=false",
+            "--threads", "4",
+            "--timeoutConst", "6000"
+        )
+    }
+
+val pitestPerTargetTasks = pitestTargets.keys.associateWith { key ->
+    registerPitestTask("pitest$key", key)
+}
+
+// Default single-class entry point; select the class with -PpitestClass=<key>.
+tasks.register<JavaExec>("pitest") {
+    group = "verification"
+    description = "Runs PIT 1.7.4 on one class (-PpitestClass=ShellRegistryData|PacketBuf|ShellState|CommandSync)"
+    val selected = providers.gradleProperty("pitestClass").orElse("ShellRegistryData").get()
+    val target = pitestTargets[selected]
+        ?: throw GradleException("Unknown pitestClass '$selected'; expected one of ${pitestTargets.keys.joinToString()}")
+    val (targetClasses, targetTests) = target
+    val reportKey = selected
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = configurations.named("pitestCli").get() +
+        project.extensions.getByType(SourceSetContainer::class.java).getByName("test").runtimeClasspath
+    mainClass.set("org.pitest.mutationtest.commandline.MutationCoverageReport")
+    javaLauncher.set(
+        project.extensions.getByType(JavaToolchainService::class.java).launcherFor {
+            languageVersion.set(JavaLanguageVersion.of(8))
+        }
+    )
+    args(
+        "--reportDir", project.layout.buildDirectory.dir("reports/pitest/$reportKey").get().asFile.absolutePath,
+        "--targetClasses", targetClasses,
+        "--targetTests", targetTests,
+        "--sourceDirs", project.layout.projectDirectory.dir("src/main/java").asFile.absolutePath,
+        "--mutators", "DEFAULTS",
+        "--outputFormats", "XML,HTML",
+        "--timestampedReports=false",
+        "--threads", "4",
+        "--timeoutConst", "6000"
+    )
+}
+
+tasks.register("pitestAll") {
+    group = "verification"
+    description = "Runs PIT 1.7.4 on all four Phase 4 target classes"
+    dependsOn(pitestPerTargetTasks.values)
 }
 
 // ---------------------------------------------------------------------------------------------------------

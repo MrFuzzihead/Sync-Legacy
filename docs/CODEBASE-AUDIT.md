@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 16: **99.4 % line / 98.4 % branch**, 858 unit tests, 94 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 17: **99.7 % line / 98.7 % branch**, 884 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -84,6 +84,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 14 | REF-11 shared energy base, PERF-8 roster packet batching, REF-10 shell lookup helpers, core/shell/api/Sync branch sweeps | ✅ complete | `spotlessCheck`, `check` (741 tests), `gameTestServer` (94/94) | 93.1 % line / 86.4 % branch |
 | 15 | REF-10 full block→TE logic move, REF-13 packet position helpers, tileentity branch sweeps, packet/MorphCompat/leftover sweeps | ✅ complete | `spotlessCheck`, `check` (837 tests), `gameTestServer` (94/94) | 99.2 % line / 97.7 % branch |
 | 16 | FEAT-7 radial UX, FEAT-9 destination warnings, PERF-18 particle throttle, REF-22 documented asymmetry, README config/requirements, leftover branch sweep | ✅ complete | `spotlessCheck`, `check` (858 tests), `gameTestServer` (94/94) | 99.4 % line / 98.4 % branch |
+| 17 | PERF-7 radial cache, PERF-13/15/16/17 client model/cache refactors, PIT 1.7.4 task + survivor killing, Sync recipe seam | ✅ complete | `spotlessCheck`, `check` (884 tests), `gameTestServer` (94/94), `pitestAll` (136/142) | 99.7 % line / 98.7 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -471,11 +472,27 @@ item 0.98 / 0.97; common/Sync 0.90 / 0.86.
 **Verification:** `./gradlew spotlessCheck check` (858 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
 
+#### Batch 17 — client model/cache refactors, PIT mutation testing, Sync recipe seam ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| PERF-13/15 | `ModelPixel` precomputes per-pixel jitter/shatter factors lazily (rebuilt if `rand` is replaced), so warm frames issue 0 `Random` calls; `ModelShellConstructor` uses fixed scratch index arrays and in-place selection instead of per-frame `ArrayList` copies/removes. Model structure goldens unchanged. | `ModelRenderBudgetTest`, `ShellConstructorRenderAllocationTest`, `ModelStructureGoldenTest` |
+| PERF-7 | `TickHandlerClient.getRadialShells` caches the sorted/filtered list with automatic invalidation (dirty flag, list/element identity+size, filter inputs, locked storage). | `TickHandlerClientRadialCacheTest` |
+| PERF-16/17 (+ PERF-14 durable slice) | `EntityShellDestruction` no longer owns a `ModelPixel`; the renderer uses one static `SHARED_MODEL`. Skin caches are access-order LRU maps capped at 16, evicted/cleared texture ids are deleted through an overridable seam, and `clearSkinCaches` runs on disconnect/unload. | `RenderShellDestructionTest` |
+| PIT mutation testing | `pitestCli` (PIT 1.7.4 command-line on the Java 8 toolchain) plus `pitest -PpitestClass=…` / `pitestAll` tasks in `addon.gradle.kts`; not wired into `check`. On `ShellRegistryData` (73), `PacketBuf` (2), `ShellState` (15) and `CommandSync` (52): 142 mutants, 136 killed, 6 documented equivalent survivors. Ten non-equivalent survivors killed with new tests. | `docs/MUTATION-TESTING.md`, `./gradlew pitestAll` |
+| Sync recipe seam | `mapHardmodeRecipe` now delegates to `removeSyncCoreRecipes(List)` and `addHardModeRecipe()`; both covered with crafted `ShapedRecipes`/`GameRegistry` static mocks. | `common/Sync` 91.9 → 97.0 line / 100 branch |
+
+Floors ratcheted: global 0.99 / 0.98; common/Sync 0.95 / 0.97.
+
+**Verification:** `./gradlew spotlessCheck check` (884 tests), `./gradlew gameTestServer` (94/94, `SYNC_GAMETEST_OK`)
+and `./gradlew pitestAll` (136/142 mutants killed).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
-| PERF-7, PERF-11…PERF-17 — client render hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle (PERF-18 landed in batch 16) |
+| PERF-11, PERF-12, PERF-14 (render-thread slice) — client render hot paths | Radial per-shell entity render / GL state churn and async skin restitching cannot be proven by the headless or game-test harness without a visual oracle |
+| FEAT-9 full client-side destination preview | The server-side warning landed in batch 16; a client confirmation/preview flow needs a new client render/confirm UX without a visual oracle |
 
 
 ---
@@ -707,7 +724,7 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ✅ **Fixed (batch 5)** — idle scans every 4th tick |
 | PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ✅ **Fixed (batch 5)** — neighbour lookup cached per world tick |
 | PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | ✅ **Fixed (batch 6, M1)** — slim tag; `playerNBT` only while syncing |
-| PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
+| PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | ✅ **Fixed (batch 17)** — `TickHandlerClient.getRadialShells` caches the sorted/filtered list and invalidates on dirty flag, list/element changes, filter inputs or locked-storage identity |
 | PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | ✅ **Fixed (batch 8 caching + batch 14 batching)** — `all=true` sends one `PacketShellList` (appended discriminator id 10) and nothing for an empty roster |
 | PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ✅ **Fixed (batch 7)** — unowned units return before the power block |
 | PERF-10 | Constructors fire a 6-neighbour state notification every 2 s forever, including at 100 % | `TileEntityShellConstructor.java:56-62` | ✅ **Fixed (batch 7)** — notify only while progress is below the requirement |
@@ -718,11 +735,11 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 |---|---|---|---|
 | PERF-11 | One full player-entity render (plus lighting enable/disable and `hideGUI` toggle) per shell per frame in the radial | `TickHandlerClient.java:359-368, 642-720` | shells × full entity render + 2 light-state changes, per frame |
 | PERF-12 | Per-shell GL state churn and a separate textured draw call for HUD text/icon | `TickHandlerClient.java:477-537, 579-640` | shells × ~8 GL changes + 1 draw call, per frame |
-| PERF-13 | `ModelPixel.renderLimb` issues ~1,200 matrix push/pops and ~4,700 `Random` calls per entity per frame | `client/model/ModelPixel.java:212-293` | 3 simultaneous deaths > 20 k GL calls/frame |
-| PERF-14 | Skin restitching (4 `BufferedImage`s) and 4 texture uploads happen on the render thread inside `doRender` | `client/render/RenderShellDestruction.java:39-118` | several ms + 4 uploads, exactly when the death animation spawns |
-| PERF-15 | Construction-progress render allocates and randomly removes from list copies every call, in both render passes | `client/model/ModelShellConstructor.java:380, 395-397, 406, 437` | ~2,400 list allocations/s with 20 machines in view |
-| PERF-16 | Every `EntityShellDestruction` allocates its own `ModelPixel` (~1,280 `ModelRenderer`s) | `client/entity/EntityShellDestruction.java:25, 37` | 30–40 k objects / several MB per death |
-| PERF-17 | Skin caches are unbounded and GL textures are never deleted or cleared on disconnect | `RenderShellDestruction.java:25-26, 113-118` | slow VRAM + heap leak across worlds |
+| PERF-13 | `ModelPixel.renderLimb` issues ~1,200 matrix push/pops and ~4,700 `Random` calls per entity per frame | `client/model/ModelPixel.java:212-293` | ✅ **Fixed (batch 17)** — lazy per-pixel jitter/shatter factor arrays (0 Random calls on warm frames; rebuilt if `rand` is replaced); matrix counts pinned by test |
+| PERF-14 | Skin restitching (4 `BufferedImage`s) and 4 texture uploads happen on the render thread inside `doRender` | `client/render/RenderShellDestruction.java:39-118` | ⚠️ **Partly fixed (batch 17)** — skin caches are bounded/cleared (see PERF-17); the render-thread restitch/upload itself remains deferred (needs async texture pipeline, no headless oracle) |
+| PERF-15 | Construction-progress render allocates and randomly removes from list copies every call, in both render passes | `client/model/ModelShellConstructor.java:380-395, 406, 437` | ✅ **Fixed (batch 17)** — fixed reusable scratch index arrays and in-place selection (0 per-frame list/iterator allocations); golden model structure unchanged |
+| PERF-16 | Every `EntityShellDestruction` allocates its own `ModelPixel` (~1,280 `ModelRenderer`s) | `client/entity/EntityShellDestruction.java:25, 37` | ✅ **Fixed (batch 17)** — one `RenderShellDestruction.SHARED_MODEL` used by the renderer; the per-entity `model` field is gone |
+| PERF-17 | Skin caches are unbounded and GL textures are never deleted or cleared on disconnect | `RenderShellDestruction.java:25-26, 113-118` | ✅ **Fixed (batch 17)** — LRU caches bounded at 16 entries, evicted/cleared texture ids deleted through an overridable seam, `clearSkinCaches` wired to disconnect/unload |
 | PERF-18 | Treadmill spawns particles on up to 100 % of client ticks | `TileEntityTreadmill.java:126-145, 309-347` | ✅ **Fixed (batch 16)** — client particle rolls run every 2nd tick (`PARTICLE_ROLL_INTERVAL`), halving spawns at the same per-roll probability |
 | PERF-19 | WAILA body rebuilds a `DecimalFormat` and translated strings per frame while hovering | `client/HUDHandlerSync.java:35-95` (alloc at `:82`) | ✅ **Fixed (batch 8)** — one static formatter |
 
@@ -1131,7 +1148,7 @@ Typed `gameTestServer` + `gameTestVerify` + timeout + artifacts; per-package JaC
 
 ### Phase 4 — depth (~14 h)
 
-PIT 1.7.4 on four classes, survivors → tests; golden NBT corpus and forward/backward-compat tests; cross-dimension inventory bit-equality scenario; only then consider a `testModern` source set (verdict: no).
+PIT 1.7.4 on four classes ✅ (batch 17: 136/142 killed, 6 equivalent; `./gradlew pitestAll`, see `docs/MUTATION-TESTING.md`); golden NBT corpus and forward/backward-compat tests ✅ (batch 13); cross-dimension inventory bit-equality scenario remains deferred; only then consider a `testModern` source set (verdict: no).
 
 ### Suggested order for the code fixes, independent of the test phases
 

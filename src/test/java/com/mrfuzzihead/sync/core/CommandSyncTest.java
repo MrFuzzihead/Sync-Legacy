@@ -432,6 +432,42 @@ public class CommandSyncTest {
     }
 
     @Test
+    public void listOmitsTheNameSuffixForStoredShellsWithoutAName() {
+        ShellRegistryData data = new ShellRegistryData();
+        data.add(new ShellRegistryData.Record("Bob", "", "storage", 0, 10, 64, -3, true));
+        ShellHandler.setRegistryData(data);
+
+        command.processCommand(sender, new String[] { "list", "Bob" });
+
+        String line = lineOf(chatMessages(1).get(0));
+        assertTrue(line, line.contains("type=storage"));
+        assertFalse(line, line.contains("name="));
+    }
+
+    @Test
+    public void resetReportsTheNumberOfRemovedStoredShells() {
+        ShellRegistryData.Record first = new ShellRegistryData.Record("Bob", "", "storage", 0, 1, 2, 3, false);
+        ShellRegistryData.Record second = new ShellRegistryData.Record("Bob", "", "storage", 0, 4, 5, 6, false);
+
+        try (MockedStatic<ShellHandler> shellHandler = Mockito.mockStatic(ShellHandler.class)) {
+            shellHandler.when(() -> ShellHandler.storedShells("Bob"))
+                .thenReturn(java.util.Arrays.asList(first, second));
+            shellHandler.when(() -> ShellHandler.removeStored(first))
+                .thenReturn(true);
+            shellHandler.when(() -> ShellHandler.removeStored(second))
+                .thenReturn(true);
+
+            command.processCommand(sender, new String[] { "reset", "Bob" });
+        }
+
+        ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+        commandBase.verify(
+            () -> CommandBase
+                .func_152373_a(eq(sender), any(ICommand.class), eq("chat.command.reset.success"), params.capture()));
+        assertEquals(2, params.getValue()[1]);
+    }
+
+    @Test
     public void listDescribesGenericShellsAndMissingWorldProviders() throws Exception {
         TileEntityDualVertical plain = mock(TileEntityDualVertical.class);
         plain.xCoord = 1;
@@ -451,13 +487,20 @@ public class CommandSyncTest {
         command.processCommand(sender, new String[] { "list", "Bob" });
 
         List<ChatComponentTranslation> messages = chatMessages(2);
+        boolean sawGenericType = false;
+        String genericType = plain.getClass()
+            .getSimpleName();
         for (ChatComponentTranslation message : messages) {
             String line = lineOf(message);
             assertTrue(line, line.contains("dim 0"));
             assertTrue(line, line.contains("progress=n/a"));
             assertFalse(line, line.contains("type=storage"));
             assertFalse(line, line.contains("type=constructor"));
+            if (line.contains("type=" + genericType)) {
+                sawGenericType = true;
+            }
         }
+        assertTrue("generic shells must report their simple class name", sawGenericType);
     }
 
     @Test

@@ -163,6 +163,40 @@ public class ShellRegistryDataTest {
     }
 
     @Test
+    public void mutationsMarkTheRegistryDirty() {
+        ShellRegistryData data = new ShellRegistryData();
+
+        assertTrue(data.add(record("Alice", 0, 1, 2, 3)));
+        assertTrue("adding a new record must mark the data dirty", data.isDirty());
+
+        data.setDirty(false);
+        assertTrue(data.add(new Record("Alice", "Renamed", "storage", 0, 1, 2, 3, false)));
+        assertTrue("replacing a record must mark the data dirty", data.isDirty());
+
+        data.setDirty(false);
+        assertFalse(data.add(new Record("Alice", "Renamed", "storage", 0, 1, 2, 3, false)));
+        assertFalse("a no-op mutation must not mark the data dirty", data.isDirty());
+
+        assertTrue(data.remove("Alice", 0, 1, 2, 3));
+        assertTrue("removing a record must mark the data dirty", data.isDirty());
+    }
+
+    @Test
+    public void aZeroVersionTagIsIgnoredEvenWhenShellsArePresent() {
+        ShellRegistryData source = new ShellRegistryData();
+        source.add(record("Alice", 0, 1, 2, 3));
+
+        NBTTagCompound tag = new NBTTagCompound();
+        source.writeToNBT(tag);
+        tag.setInteger("version", 0);
+
+        ShellRegistryData loaded = new ShellRegistryData();
+        loaded.readFromNBT(tag);
+
+        assertEquals("version 0 must be treated as empty even with a shells list", 0, loaded.size());
+    }
+
+    @Test
     public void addRejectsNullAndOwnerlessRecords() {
         ShellRegistryData data = new ShellRegistryData();
         assertFalse(data.add(null));

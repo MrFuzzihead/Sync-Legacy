@@ -33,6 +33,9 @@ public class ModelShellConstructor extends ModelShellBase {
     public ArrayList<int[]> bodyPixelCoords = new ArrayList<>();
     public ArrayList<int[]> armPixelCoords;
     public ArrayList<int[]> headPixelCoords;
+    private final int[] bodyPixelScratch;
+    private final int[] armPixelScratch;
+    private final int[] headPixelScratch;
     public ModelBiped modelBiped;
     public ResourceLocation txBiped;
 
@@ -58,6 +61,10 @@ public class ModelShellConstructor extends ModelShellBase {
                 this.headPixelCoords.add(new int[] { x, z });
             }
         }
+
+        this.bodyPixelScratch = new int[this.bodyPixelCoords.size()];
+        this.armPixelScratch = new int[this.armPixelCoords.size()];
+        this.headPixelScratch = new int[this.headPixelCoords.size()];
 
         this.modelBiped = new ModelBiped();
         this.modelBiped.isChild = false;
@@ -245,7 +252,6 @@ public class ModelShellConstructor extends ModelShellBase {
             GL11.glDisable(3553);
             this.bodyLayer.rotationPointX = this.armLayer.rotationPointX = this.headLayer.rotationPointX = 0.0F;
             if (prog < 0.75F) {
-                ArrayList<int[]> bodyPix = new ArrayList<>(this.bodyPixelCoords);
                 float progPerLayer = 0.03125F;
                 float pixProg = prog % progPerLayer;
                 int pixelCount = 0;
@@ -260,18 +266,15 @@ public class ModelShellConstructor extends ModelShellBase {
                     pixelCount++;
                 }
 
-                while (bodyPix.size() > pixelCount) {
-                    bodyPix.remove(this.rand.nextInt(bodyPix.size()));
-                }
-
-                for (int[] coord : bodyPix) {
+                int bodyCount = selectPixelIndices(this.bodyPixelScratch, pixelCount, false);
+                for (int index = 0; index < bodyCount; index++) {
+                    int[] coord = this.bodyPixelCoords.get(this.bodyPixelScratch[index]);
                     this.bodyPixel.rotationPointX = coord[0];
                     this.bodyPixel.rotationPointZ = coord[1];
                     this.bodyPixel.rotationPointY = 24.0F + -2 * level;
                     this.bodyPixel.render(f5);
                 }
             } else if (prog < 0.95F) {
-                ArrayList<int[]> armPix = new ArrayList<>(this.armPixelCoords);
                 float progPerArmLayer = 0.016666668F;
                 float pixArmProg = (prog - 0.75F) % progPerArmLayer;
                 int pixelArmCount = 0;
@@ -287,11 +290,9 @@ public class ModelShellConstructor extends ModelShellBase {
                     armLevel++;
                 }
 
-                while (armPix.size() > pixelArmCount) {
-                    armPix.remove(armLevel == 0 ? armPix.size() - 1 : this.rand.nextInt(armPix.size()));
-                }
-
-                for (int[] coord : armPix) {
+                int armCount = selectPixelIndices(this.armPixelScratch, pixelArmCount, armLevel == 0);
+                for (int index = 0; index < armCount; index++) {
+                    int[] coord = this.armPixelCoords.get(this.armPixelScratch[index]);
                     this.bodyPixel.rotationPointX = coord[0];
                     this.bodyPixel.rotationPointZ = coord[1];
                     this.bodyPixel.rotationPointY = -22.0F + 2 * armLevel;
@@ -302,7 +303,6 @@ public class ModelShellConstructor extends ModelShellBase {
                 }
 
                 this.rand.setSeed("headConstructor".hashCode());
-                ArrayList<int[]> headPix = new ArrayList<>(this.headPixelCoords);
                 float progPerHeadLayer = 0.025F;
                 float pixHeadProg = (prog - 0.75F) % progPerHeadLayer;
                 int pixelHeadCount = 0;
@@ -317,11 +317,9 @@ public class ModelShellConstructor extends ModelShellBase {
                     headLevel++;
                 }
 
-                while (headPix.size() > pixelHeadCount) {
-                    headPix.remove(headLevel == 0 ? headPix.size() - 1 : this.rand.nextInt(headPix.size()));
-                }
-
-                for (int[] coord : headPix) {
+                int headCount = selectPixelIndices(this.headPixelScratch, pixelHeadCount, headLevel == 0);
+                for (int index = 0; index < headCount; index++) {
+                    int[] coord = this.headPixelCoords.get(this.headPixelScratch[index]);
                     this.bodyPixel.rotationPointX = coord[0];
                     this.bodyPixel.rotationPointZ = coord[1];
                     this.bodyPixel.rotationPointY = -24.0F + -2 * headLevel;
@@ -462,5 +460,23 @@ public class ModelShellConstructor extends ModelShellBase {
             GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
             GL11.glPopMatrix();
         }
+    }
+
+    /**
+     * Fills the reusable scratch array with the indices that survive the same random-removal pass the old copied
+     * list performed, without allocating a list or an iterator. {@code removeLast} mirrors the arm/head branch that
+     * drops the last entry instead of a random index while the layer counter is zero.
+     */
+    private int selectPixelIndices(int[] scratch, int targetCount, boolean removeLast) {
+        int count = scratch.length;
+        for (int i = 0; i < count; i++) {
+            scratch[i] = i;
+        }
+        while (count > targetCount) {
+            int removeIndex = removeLast ? count - 1 : this.rand.nextInt(count);
+            System.arraycopy(scratch, removeIndex + 1, scratch, removeIndex, count - removeIndex - 1);
+            count--;
+        }
+        return count;
     }
 }
