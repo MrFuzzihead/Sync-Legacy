@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. Batch 6 in progress: **77.8 % line / 61.0 % branch**, 407 unit tests, 63 in-game checks. |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 6: **77.8 % line / 61.0 % branch**, 407 unit tests, 79 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -73,7 +73,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
-| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue | in progress | `spotlessCheck`, `check` (407 tests) | 77.8 % line / 61.0 % branch |
+| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 ✅ · M3 REF-9 ✅ · M4 REF-14/15 ✅ · M5 block coverage ✅ · M6 gameTest step queue ✅ | ✅ complete | `spotlessCheck`, `check` (407 tests), `gameTestServer` (79/79) | 77.8 % line / 61.0 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -172,7 +172,7 @@ The queue adds at most one tick of latency to a sync request, which the client's
 | M3 — REF-9 resync sequence naming | ✅ complete | 10 existing resync assertions untouched, +1 timeline test |
 | M4 — REF-14/REF-15 facing/block-update helpers | ✅ complete | 20 yaw sites + 8 pair sites + 8 notify sites; 394 tests |
 | M5 — block death-path coverage | ✅ complete | `common.block` 46.0 % → 78.7 % line / 52.7 % branch |
-| M6 — in-game tick step runner | in progress | — |
+| M6 — in-game tick step runner | ✅ complete | 4 scenarios, 79/79 checks, ~5 s of ticks |
 
 #### M1 — description-packet split (PERF-6) ✅
 
@@ -235,6 +235,33 @@ new `0.42` branch rule.
 **Deferred within M5:** the `breakBlock` shell-death `FakePlayer` inventory dump cannot be unit-tested —
 `new FakePlayer(...)` constructs `ContainerPlayer`, which triggers `CraftingManager`, which has no items in a plain JVM
 (`ExceptionInInitializerError`). That path moves to the in-game harness (M6). The sync-fail kill is covered.
+
+#### M6 — tick-driven in-game scenarios ✅
+
+`ScenarioRunner` advances on `TickEvent.ServerTickEvent` (Phase.END) with fixed scenario ticks, a 400-tick budget per
+scenario and a per-scenario summary line. `GameTestMod` runs the existing synchronous checks first, starts the runner
+only when the baseline is green, and exits the JVM after the runner finishes. The four scenarios:
+
+| Scenario | Ticks | Assertions |
+|---|---|---|
+| Treadmill and pig | 80 | the idle scan latches a real `EntityPig`, the latched treadmill reports power, and an adjacent constructor's `constructionProgress` advances |
+| Death resync countdown | 140 | arming a registered shell with `RESYNC_START` (what the death handler does) counts down to `RESYNC_DONE`, unregisters the body and clears the in-progress marker |
+| Chunk save, unload and reload | 3 | a far constructor is saved, its chunk is unloaded (after releasing the chunk ticket the constructor requested) and reloaded from disk; owner, name and progress survive |
+| Break a syncing storage | 2 | `breakBlock` on a wired, powered, syncing storage runs the `FakePlayer` inventory dump: the stored diamond is spawned as an item and the partner half is cleared |
+
+**Problems found while wiring M6 (all fixed):**
+- The FML event bus generates its handler in `cpw.mods.fml.common.eventhandler`, so `ScenarioRunner` had to be **public**
+  (`IllegalAccessError` otherwise).
+- A named constructor registers itself as a chunk loader, which force-loaded the far chunk and made the unload check
+  vacuous; the scenario now releases the ticket (`ChunkLoadHandler.removeShellAsChunkloader`) before saving.
+- `World.func_147480_a` (destroy) is not the dump path with a null player; the scenario calls `breakBlock` directly so
+  the live tile entity is present.
+- Manual block placement skips `ItemSyncBlockPlacer`'s `setup()`, so the halves needed explicit `pair`/`top` wiring.
+- The scenario storage needed a redstone block next to it, otherwise its own tick deregistered the shell and `reset()`
+  cleared `syncing` and the stored inventory before the break.
+
+The harness run now takes about 5 seconds of simulated time on top of the synchronous checks; `gameTestVerify` reads
+only the current run's `latest.log` / `*-latest.log` and required `SYNC_GAMETEST_OK` in 79/79 checks.
 
 
 ---

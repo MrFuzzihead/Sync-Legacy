@@ -50,7 +50,7 @@ public final class ServerGameTests {
     private static final String PASS = "[SYNC-GAMETEST] ok   ";
 
     /** Above the terrain of the spawn chunk, so the test blocks never land inside generated terrain. */
-    private static final int TEST_Y = 200;
+    static final int TEST_Y = 200;
 
     private static int failures;
     private static int checks;
@@ -169,6 +169,10 @@ public final class ServerGameTests {
     /**
      * @return how many assertions {@link #runAll()} executed, for the summary line
      */
+    static int failureCount() {
+        return failures;
+    }
+
     public static int checkCount() {
         return checks;
     }
@@ -575,7 +579,7 @@ public final class ServerGameTests {
     // Helpers
     // ---------------------------------------------------------------------------------------------------------
 
-    private static WorldServer overworld() {
+    static WorldServer overworld() {
         MinecraftServer server = MinecraftServer.getServer();
         if (server == null) return null;
         try {
@@ -590,7 +594,7 @@ public final class ServerGameTests {
      *
      * @return {@code {x, z}} or {@code null} if the area is not clear
      */
-    private static int[] findClearSpot(WorldServer world) {
+    static int[] findClearSpot(WorldServer world) {
         for (int x = 0; x <= 12; x += 2) {
             for (int z = 0; z <= 12; z += 2) {
                 Block block = world.getBlock(x, TEST_Y, z);
@@ -602,7 +606,7 @@ public final class ServerGameTests {
         return null;
     }
 
-    private static void check(String description, boolean condition) {
+    static void check(String description, boolean condition) {
         checks++;
         if (condition) {
             System.out.println(PASS + description);
