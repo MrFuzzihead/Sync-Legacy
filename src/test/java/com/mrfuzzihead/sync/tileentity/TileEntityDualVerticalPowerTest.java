@@ -209,6 +209,23 @@ public class TileEntityDualVerticalPowerTest {
     }
 
     @Test
+    public void powerAmountHandlesAFullRingOfEightTreadmills() {
+        TestDualVertical tile = createTile(10, 64, 10);
+        Map<String, TileEntity> ring = new HashMap<String, TileEntity>();
+        for (int x = 9; x <= 11; x++) {
+            for (int z = 9; z <= 11; z++) {
+                if (x != 10 || z != 10) {
+                    ring.put(key(x, 64, z), createTreadmill(x, 64, z, 0));
+                }
+            }
+        }
+        stubRingContents(ring);
+        when(this.world.getTotalWorldTime()).thenReturn(0L);
+
+        assertEquals(16.0F, tile.powerAmount(), 0.0001F);
+    }
+
+    @Test
     public void powerAmountOnlyReadsTheEightRingPositions() {
         TestDualVertical tile = createTile(10, 64, 10);
         when(this.world.getTotalWorldTime()).thenReturn(0L);

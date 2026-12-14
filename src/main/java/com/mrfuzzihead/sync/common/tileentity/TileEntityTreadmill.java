@@ -9,8 +9,11 @@ import net.minecraft.client.particle.EntitySmokeFX;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemMonsterPlacer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.network.Packet;
@@ -18,10 +21,12 @@ import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 
 import cofh.api.energy.IEnergyHandler;
 import cpw.mods.fml.common.Optional.Interface;
@@ -61,6 +66,108 @@ public class TileEntityTreadmill extends EnergyHandlerBase implements IEnergyHan
 
     public void setLatchedEntity(EntityLiving latchedEntity) {
         this.latchedEnt = latchedEntity;
+    }
+
+    /** Handles a right-click on either half: latching a leashed entity or spawning one from a spawn egg. */
+    public boolean onActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitVecX,
+        float hitVecY, float hitVecZ) {
+        TileEntityTreadmill treadmill = this;
+        if (treadmill.back) {
+            treadmill = treadmill.pair;
+        }
+
+        if (treadmill != null && treadmill.getLatchedEntity() == null) {
+            double radius = 7.0;
+            List list = world.getEntitiesWithinAABB(
+                EntityLiving.class,
+                AxisAlignedBB.getBoundingBox(x - radius, y - radius, z - radius, x + radius, y + radius, z + radius));
+            if (list != null && !list.isEmpty()) {
+                for (Object obj : list) {
+                    EntityLiving entityliving = (EntityLiving) obj;
+                    if (entityliving.getLeashed() && entityliving.getLeashedToEntity() == player
+                        && TileEntityTreadmill.isEntityValidForTreadmill(entityliving)) {
+                        if (!world.isRemote) {
+                            treadmill.setLatchedEntity(entityliving);
+                            treadmill.latchedHealth = entityliving.getHealth();
+                            entityliving.setLocationAndAngles(
+                                treadmill.getMidCoord(0),
+                                treadmill.yCoord + 0.175,
+                                treadmill.getMidCoord(1),
+                                treadmill.getFacingYaw(),
+                                0.0F);
+                            world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
+                            entityliving.clearLeashed(true, !player.capabilities.isCreativeMode);
+                        }
+
+                        return true;
+                    }
+                }
+            }
+
+            ItemStack itemStack = player.getCurrentEquippedItem();
+            if (itemStack != null && itemStack.getItem() instanceof ItemMonsterPlacer
+                && (itemStack.getItemDamage() == 90 || itemStack.getItemDamage() == 95)
+                && !world.isRemote) {
+                Entity entity = ItemMonsterPlacer.spawnCreature(
+                    world,
+                    itemStack.getItemDamage(),
+                    treadmill.getMidCoord(0),
+                    treadmill.yCoord + 0.175,
+                    treadmill.getMidCoord(1));
+                if (TileEntityTreadmill.isEntityValidForTreadmill(entity)) {
+                    treadmill.setLatchedEntity((EntityLiving) entity);
+                    treadmill.latchedHealth = ((EntityLiving) entity).getHealth();
+                    entity.setLocationAndAngles(
+                        treadmill.getMidCoord(0),
+                        treadmill.yCoord + 0.175,
+                        treadmill.getMidCoord(1),
+                        treadmill.getFacingYaw(),
+                        0.0F);
+                    world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /** Handles the treadmill half of {@code BlockDualVertical.breakBlock}: pair cleanup and front-half drop. */
+    public void onBroken(World world, int x, int y, int z) {
+        TileEntityTreadmill treadmill = this;
+        TileEntity tileEntityPair = world.getTileEntity(
+            treadmill.back ? (treadmill.face == 1 ? x + 1 : (treadmill.face == 3 ? x - 1 : x))
+                : (treadmill.face == 1 ? x - 1 : (treadmill.face == 3 ? x + 1 : x)),
+            y,
+            treadmill.back ? (treadmill.face == 0 ? z - 1 : (treadmill.face == 2 ? z + 1 : z))
+                : (treadmill.face == 0 ? z + 1 : (treadmill.face == 2 ? z - 1 : z)));
+        if (tileEntityPair instanceof TileEntityTreadmill) {
+            TileEntityTreadmill treadmillPair = (TileEntityTreadmill) tileEntityPair;
+            if (treadmillPair.pair == treadmill) {
+                world.playAuxSFX(
+                    2001,
+                    treadmillPair.xCoord,
+                    treadmillPair.yCoord,
+                    treadmillPair.zCoord,
+                    Block.getIdFromBlock(Sync.blockDualVertical));
+                world.setBlockToAir(treadmillPair.xCoord, treadmillPair.yCoord, treadmillPair.zCoord);
+            }
+
+            if (!treadmillPair.back && !world.isRemote) {
+                float f = 0.5F;
+                double d = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                double d1 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                double d2 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                EntityItem entityitem = new EntityItem(
+                    world,
+                    treadmill.xCoord + d,
+                    treadmill.yCoord + d1,
+                    treadmill.zCoord + d2,
+                    new ItemStack(Sync.itemBlockPlacer, 1, BlockDualVertical.META_TREADMILL));
+                entityitem.delayBeforeCanPickup = 10;
+                world.spawnEntityInWorld(entityitem);
+            }
+        }
     }
 
     public void updateEntity() {

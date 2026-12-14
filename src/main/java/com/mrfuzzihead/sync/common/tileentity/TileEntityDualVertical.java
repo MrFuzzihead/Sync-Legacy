@@ -5,6 +5,7 @@ import java.util.Arrays;
 import net.minecraft.block.Block;
 import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.ItemStack;
@@ -16,6 +17,8 @@ import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.server.management.ItemInWorldManager;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.DamageSource;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
@@ -686,6 +689,142 @@ public abstract class TileEntityDualVertical extends EnergyHandlerBase implement
     public Block getBlockType() {
         return Sync.blockDualVertical;
     }
+
+    /**
+     * Handles a right-click on this unit. The block resolves the bottom half and guards against fake players before
+     * dispatching here; subclasses implement their own interaction and return whether the click was consumed.
+     */
+    public boolean onActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitVecX,
+        float hitVecY, float hitVecZ) {
+        return false;
+    }
+
+    /**
+     * Handles the shell half of {@code BlockDualVertical.removedByPlayer}: removes the pair, warns when another
+     * player owns the shell, and drops the placer item for survival players. The block keeps the actual block removal.
+     */
+    public void onRemovedByPlayer(World world, int x, int y, int z, EntityPlayer player, boolean willHarvest) {
+        if (!world.isRemote) {
+            TileEntityDualVertical dualVertical = this;
+            TileEntity tileEntity = world.getTileEntity(x, y + (dualVertical.top ? -1 : 1), z);
+            TileEntityDualVertical dualVerticalPair = tileEntity instanceof TileEntityDualVertical
+                ? (TileEntityDualVertical) tileEntity
+                : null;
+            if (dualVerticalPair != null) {
+                if (dualVerticalPair.pair == dualVertical) {
+                    world.playAuxSFX(
+                        2001,
+                        x,
+                        y + (dualVertical.top ? -1 : 1),
+                        z,
+                        Block.getIdFromBlock(Sync.blockDualVertical));
+                    world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+                } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
+                    world.playAuxSFX(
+                        2001,
+                        x,
+                        y + (dualVertical.top ? -1 : 1),
+                        z,
+                        Block.getIdFromBlock(Sync.blockDualVertical));
+                    world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+                }
+
+                TileEntityDualVertical bottom = dualVerticalPair.top ? dualVertical : dualVerticalPair;
+                if (!bottom.getPlayerName()
+                    .equalsIgnoreCase("")
+                    && !bottom.getPlayerName()
+                        .equalsIgnoreCase(player.getCommandSenderName())) {
+                    FMLCommonHandler.instance()
+                        .getMinecraftServerInstance()
+                        .getConfigurationManager()
+                        .sendChatMsg(
+                            new ChatComponentTranslation(
+                                "sync.breakShellUnit",
+                                new Object[] { player.getCommandSenderName(), bottom.getPlayerName() }));
+                }
+
+                if (!player.capabilities.isCreativeMode) {
+                    float f = 0.5F;
+                    double d = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    double d1 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    double d2 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
+                    EntityItem entityitem = new EntityItem(
+                        world,
+                        dualVertical.xCoord + d,
+                        dualVertical.yCoord + d1,
+                        dualVertical.zCoord + d2,
+                        new ItemStack(
+                            Sync.itemBlockPlacer,
+                            1,
+                            dualVertical instanceof TileEntityShellConstructor
+                                ? BlockDualVertical.META_SHELL_CONSTRUCTOR
+                                : BlockDualVertical.META_SHELL_STORAGE));
+                    entityitem.delayBeforeCanPickup = 10;
+                    world.spawnEntityInWorld(entityitem);
+                }
+            }
+        }
+    }
+
+    /**
+     * Handles the shell half of {@code BlockDualVertical.breakBlock}: clears the partner half and runs the
+     * server-side break bookkeeping on the bottom unit. The block keeps the actual block removal callback.
+     */
+    public void onBroken(World world, int x, int y, int z) {
+        TileEntityDualVertical dualVertical = this;
+        TileEntity tileEntity = world.getTileEntity(x, y + (dualVertical.top ? -1 : 1), z);
+        TileEntityDualVertical dualVerticalPair = tileEntity instanceof TileEntityDualVertical
+            ? (TileEntityDualVertical) tileEntity
+            : null;
+        if (dualVerticalPair != null) {
+            if (dualVerticalPair.pair == dualVertical) {
+                world.playAuxSFX(
+                    2001,
+                    x,
+                    y + (dualVertical.top ? -1 : 1),
+                    z,
+                    Block.getIdFromBlock(Sync.blockDualVertical));
+                world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+            } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
+                world.playAuxSFX(
+                    2001,
+                    x,
+                    y + (dualVertical.top ? -1 : 1),
+                    z,
+                    Block.getIdFromBlock(Sync.blockDualVertical));
+                world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
+            }
+
+            TileEntityDualVertical dualVerticalBottom = dualVerticalPair.top ? dualVertical : dualVerticalPair;
+            if (!world.isRemote) {
+                dualVerticalBottom.onBrokenServer(world, x, y, z, dualVertical);
+            }
+        }
+    }
+
+    /**
+     * Runs the common server-side shell break bookkeeping on the bottom half, after the type-specific death
+     * broadcast.
+     */
+    protected void onBrokenServer(World world, int x, int y, int z, TileEntityDualVertical broken) {
+        this.broadcastShellDeath(world, x, y, z, broken);
+        ShellHandler.removeShell(this.getPlayerName(), this);
+        if (this.resyncPlayer > 25 && this.resyncPlayer < 120) {
+            ShellHandler.syncInProgress.remove(this.getPlayerName());
+            EntityPlayerMP syncingPlayer = FMLCommonHandler.instance()
+                .getMinecraftServerInstance()
+                .getConfigurationManager()
+                .func_152612_a(broken.getPlayerName());
+            if (syncingPlayer != null) {
+                BlockDualVertical.withDamageType(
+                    "syncFail",
+                    () -> syncingPlayer.attackEntityFrom(DamageSource.outOfWorld, Float.MAX_VALUE));
+            }
+        }
+    }
+
+    /** Sends the shell-death notification appropriate to this shell type when the bottom half is broken. */
+    protected void broadcastShellDeath(World world, int x, int y, int z, TileEntityDualVertical broken) {}
 
     public void reset() {
         this.setPlayerName("");

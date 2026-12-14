@@ -9,6 +9,8 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -21,6 +23,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
 import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ThreadDownloadImageData;
+import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -28,6 +34,7 @@ import net.minecraft.nbt.NBTTagList;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.GameRules;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
@@ -38,6 +45,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
@@ -801,6 +810,160 @@ public class TileEntityDualVerticalTest {
 
         assertEquals("2;", thirdSlots);
         assertNotEquals("a replaced tag must change the written payload", firstSlots, thirdSlots);
+    }
+
+    @Test
+    public void resyncAdoptsAMatchingPartnerAndIgnoresNullOrDifferentTiles() {
+        TestDualVertical bottom = createTile(0, 64, 0);
+        TestDualVertical top = createTile(0, 65, 0);
+        bottom.resync = true;
+        bottom.resyncPlayer = -20;
+        when(this.world.getTileEntity(0, 65, 0)).thenReturn(top);
+
+        bottom.updateEntity();
+
+        assertSame(top, bottom.pair);
+        assertSame(bottom, top.pair);
+        assertFalse(bottom.resync);
+
+        TestDualVertical empty = createTile(2, 64, 0);
+        empty.resync = true;
+        empty.resyncPlayer = -20;
+        when(this.world.getTileEntity(2, 65, 0)).thenReturn(null);
+        empty.updateEntity();
+        assertNull(empty.pair);
+
+        TestDualVertical mismatched = createTile(3, 64, 0);
+        mismatched.resync = true;
+        mismatched.resyncPlayer = -20;
+        TileEntityShellStorage other = new TileEntityShellStorage();
+        other.setWorldObj(this.world);
+        when(this.world.getTileEntity(3, 65, 0)).thenReturn(other);
+        mismatched.updateEntity();
+        assertNull(mismatched.pair);
+    }
+
+    @Test
+    public void resyncOnTopHalfLooksBelowForItsPartner() {
+        TestDualVertical top = createTile(0, 65, 0);
+        TestDualVertical bottom = createTile(0, 64, 0);
+        top.top = true;
+        top.resync = true;
+        top.resyncPlayer = -20;
+        when(this.world.getTileEntity(0, 64, 0)).thenReturn(bottom);
+
+        top.updateEntity();
+
+        assertSame(bottom, top.pair);
+        assertSame(top, bottom.pair);
+    }
+
+    @Test
+    public void resyncOnClientDownloadsTheOwnerSkin() {
+        this.world.isRemote = true;
+        Minecraft minecraft = mock(Minecraft.class);
+        TextureManager textures = mock(TextureManager.class);
+        when(minecraft.getTextureManager()).thenReturn(textures);
+        when(textures.getTexture(any(ResourceLocation.class))).thenReturn(mock(ThreadDownloadImageData.class));
+        try (MockedStatic<Minecraft> minecraftStatic = Mockito.mockStatic(Minecraft.class)) {
+            minecraftStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+
+            TestDualVertical tile = createTile(0, 64, 0);
+            tile.setPlayerName("Alice");
+            tile.resync = true;
+            tile.resyncPlayer = -20;
+
+            tile.updateEntity();
+
+            assertNotNull(tile.locationSkin);
+            assertEquals("skins/Alice", tile.locationSkin.getResourcePath());
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void topHalfWithoutPairKeepsItsOwnFields() {
+        TestDualVertical top = createTile(0, 65, 0);
+        top.top = true;
+        top.pair = null;
+        top.setPlayerName("Alice");
+        top.setName("Home");
+        top.vacating = true;
+        top.resyncPlayer = -20;
+
+        top.updateEntity();
+
+        assertEquals("Alice", top.getPlayerName());
+        assertEquals("Home", top.getName());
+        assertTrue(top.vacating);
+    }
+
+    @Test
+    public void canSavePlayerCountsDownAndNegativeValuesWrapToSixty() {
+        TestDualVertical counting = createTile(0, 64, 0);
+        counting.resyncPlayer = -20;
+        counting.canSavePlayer = 2;
+        counting.updateEntity();
+        assertEquals(1, counting.canSavePlayer);
+
+        TestDualVertical negative = createTile(0, 64, 0);
+        negative.resyncPlayer = -20;
+        negative.canSavePlayer = -1;
+        negative.updateEntity();
+        assertEquals(60, negative.canSavePlayer);
+    }
+
+    @Test
+    public void getDescriptionPacketWrapsTheSlimDescriptionTag() {
+        TestDualVertical tile = createTile(3, 64, -5);
+
+        assertTrue(tile.getDescriptionPacket() instanceof S35PacketUpdateTileEntity);
+    }
+
+    @Test
+    public void showableEquipTagsAreRebuiltWhenTheTagInstanceChangesBehindTheCache() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerNBT(playerTag(2, equipEntry(2, 0)));
+        NBTTagList before = tile.getShowableEquipTags();
+
+        setField(tile, "playerNBT", playerTag(5, equipEntry(101, 0)));
+        NBTTagList after = tile.getShowableEquipTags();
+
+        assertNotSame(before, after);
+        assertEquals(1, after.tagCount());
+        int slot = after.getCompoundTagAt(0)
+            .getByte("Slot") & 255;
+        assertEquals(2, slot);
+    }
+
+    @Test
+    public void showableEquipTagsSkipInvalidStacksAndOutOfRangeArmorSlots() {
+        NBTTagCompound invalid = new NBTTagCompound();
+        invalid.setShort("id", (short) 32000);
+        invalid.setByte("Slot", (byte) 2);
+        TestDualVertical tile = createTile(0, 64, 0);
+        tile.setPlayerNBT(playerTag(2, invalid, equipEntry(104, 0), equipEntry(103, 0)));
+
+        NBTTagList preview = tile.getShowableEquipTags();
+
+        assertEquals("4;", previewSlots(preview));
+    }
+
+    @Test
+    public void addShowableEquipToPlayerAppliesValidStacksAndSkipsInvalidEntries() {
+        EntityPlayer player = mock(EntityPlayer.class);
+        NBTTagCompound invalid = new NBTTagCompound();
+        invalid.setShort("id", (short) 32000);
+        invalid.setByte("Slot", (byte) 7);
+        NBTTagCompound tag = playerTag(2, equipEntry(2, 0), equipEntry(3, 0), invalid);
+
+        TileEntityDualVertical.addShowableEquipToPlayer(player, tag);
+
+        verify(player).setCurrentItemOrArmor(eq(2), any(ItemStack.class));
+        verify(player).setCurrentItemOrArmor(eq(3), any(ItemStack.class));
+        verify(player, never()).setCurrentItemOrArmor(eq(7), any(ItemStack.class));
     }
 
     /**

@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
@@ -18,6 +20,8 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
+import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.entity.player.InventoryPlayer;
@@ -28,6 +32,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.management.ItemInWorldManager;
 import net.minecraft.server.management.ServerConfigurationManager;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.GameRules;
 import net.minecraft.world.Teleporter;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
@@ -40,6 +45,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
@@ -49,6 +55,7 @@ import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.shell.TeleporterShell;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -110,6 +117,7 @@ public class TileEntityDualVerticalResyncTest {
 
     private WorldServer world;
     private WorldProvider provider;
+    private MinecraftServer server;
     private ServerConfigurationManager configurationManager;
     private EntityPlayerMP player;
 
@@ -136,10 +144,10 @@ public class TileEntityDualVerticalResyncTest {
         this.shellHandler = Mockito.mockStatic(ShellHandler.class);
 
         FMLCommonHandler commonHandler = mock(FMLCommonHandler.class);
-        MinecraftServer server = mock(MinecraftServer.class);
+        this.server = mock(MinecraftServer.class);
         this.configurationManager = mock(ServerConfigurationManager.class);
-        when(commonHandler.getMinecraftServerInstance()).thenReturn(server);
-        when(server.getConfigurationManager()).thenReturn(this.configurationManager);
+        when(commonHandler.getMinecraftServerInstance()).thenReturn(this.server);
+        when(this.server.getConfigurationManager()).thenReturn(this.configurationManager);
         this.fml.when(FMLCommonHandler::instance)
             .thenReturn(commonHandler);
 
@@ -457,6 +465,209 @@ public class TileEntityDualVerticalResyncTest {
         assertTrue(this.sentToPlayer.isEmpty());
     }
 
+    // ------------------------------------------------------------------ storage claim, nether return, door variants
+
+    @Test
+    public void resyncAtSixtyClaimsTheStorage() {
+        TileEntityShellStorage tile = createStorage();
+        tile.resyncPlayer = 61;
+        this.player.dimension = 0;
+
+        tile.updateEntity();
+
+        assertTrue("a storage is claimed when the player arrives", tile.occupied);
+        verify(this.world, never()).markBlockForUpdate(anyInt(), anyInt(), anyInt());
+        assertTrue(singlePacket(PacketZoomCamera.class).zoom);
+    }
+
+    @Test
+    public void resyncAtSixtyFromTheNetherRespawnsTheReturningPlayer() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 61;
+        this.player.dimension = 1;
+        this.provider.dimensionId = 0;
+
+        tile.updateEntity();
+
+        verify(this.configurationManager).transferPlayerToDimension(same(this.player), eq(0), any(Teleporter.class));
+        verify(this.world).spawnEntityInWorld(this.player);
+        verify(this.world).updateEntityWithOptionalForce(this.player, false);
+        verify(this.player).setLocationAndAngles(SHELL_X + 0.5D, SHELL_Y, SHELL_Z + 0.5D, -180.0F, 0.0F);
+        assertEquals(0.0F, this.player.fallDistance, 0.0F);
+    }
+
+    @Test
+    public void resyncAtSixtyFromTheNetherSkipsRespawnWhenTheReturningPlayerIsNotAlive() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 61;
+        this.player.dimension = 1;
+        this.provider.dimensionId = 0;
+        EntityPlayerMP returning = mock(EntityPlayerMP.class);
+        when(returning.isEntityAlive()).thenReturn(false);
+        when(this.configurationManager.func_152612_a(PLAYER_NAME)).thenReturn(this.player, returning);
+
+        tile.updateEntity();
+
+        verify(this.world, never()).spawnEntityInWorld(any());
+        verify(this.world, never()).updateEntityWithOptionalForce(any(), anyBoolean());
+    }
+
+    @Test
+    public void resyncAtFortyOnAPlainUnitOnlyMarksThePair() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 41;
+
+        tile.updateEntity();
+
+        assertTrue(tile.vacating);
+        assertEquals(40, tile.resyncPlayer);
+        verify(this.world, times(1)).markBlockForUpdate(SHELL_X, SHELL_Y, SHELL_Z);
+        verify(this.world, times(1)).markBlockForUpdate(SHELL_X, SHELL_Y + 1, SHELL_Z);
+    }
+
+    @Test
+    public void resyncAtFortyOnAConstructorOpensTheDoor() {
+        TileEntityShellConstructor tile = createConstructor();
+        tile.resyncPlayer = 41;
+
+        tile.updateEntity();
+
+        assertTrue(tile.vacating);
+        assertTrue(tile.doorOpen);
+        verify(this.world, times(1)).markBlockForUpdate(SHELL_X, SHELL_Y, SHELL_Z);
+        verify(this.world, times(1)).markBlockForUpdate(SHELL_X, SHELL_Y + 1, SHELL_Z);
+    }
+
+    // ------------------------------------------------------------------ snapshot gates
+
+    @Test
+    public void resyncAtThirtyIsInertWhenThePlayerIsOffline() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        when(this.configurationManager.func_152612_a(PLAYER_NAME)).thenReturn(null);
+
+        tile.updateEntity();
+
+        verify(this.player, never()).clearActivePotions();
+        assertTrue(this.sentToPlayer.isEmpty());
+    }
+
+    @Test
+    public void resyncAtThirtySkipsADeadPlayer() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        when(this.player.isEntityAlive()).thenReturn(false);
+
+        tile.updateEntity();
+
+        verify(this.player, never()).clearActivePotions();
+        assertTrue(this.sentToPlayer.isEmpty());
+    }
+
+    @Test
+    public void resyncAtThirtyBuildsASnapshotWhenInventoryIsMissing() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        tile.setPlayerNBT(new NBTTagCompound());
+        prepareSnapshotRestore();
+        when(this.player.getCommandSenderName()).thenReturn(PLAYER_NAME);
+        when(this.player.theItemInWorldManager.getGameType()).thenReturn(GameType.SURVIVAL);
+        when(this.player.getEntityId()).thenReturn(123);
+        when(this.server.worldServerForDimension(0)).thenReturn(this.world);
+        GameRules rules = mock(GameRules.class);
+        when(rules.getGameRuleBooleanValue("keepInventory")).thenReturn(false);
+        when(this.world.getGameRules()).thenReturn(rules);
+
+        try (MockedConstruction<EntityPlayerMP> construction = Mockito.mockConstruction(EntityPlayerMP.class)) {
+            tile.updateEntity();
+
+            assertEquals(
+                1,
+                construction.constructed()
+                    .size());
+            EntityPlayerMP dummy = construction.constructed()
+                .get(0);
+            verify(dummy).setLocationAndAngles(SHELL_X + 0.5D, SHELL_Y, SHELL_Z + 0.5D, -180.0F, 0.0F);
+            verify(dummy).clonePlayer(this.player, false);
+            verify(dummy).setEntityId(123);
+            verify(dummy).writeToNBT(any(NBTTagCompound.class));
+        }
+
+        assertEquals(
+            GameType.SURVIVAL.getID(),
+            tile.getPlayerNBT()
+                .getInteger("sync_playerGameMode"));
+        verify(this.world, times(3)).getGameRules();
+    }
+
+    @Test
+    public void resyncAtThirtyWithoutEntityDataThrowsAfterSkippingThePersistentBlock() {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        tile.setPlayerNBT(snapshotTag());
+        prepareSnapshotRestore();
+        when(this.player.getEntityData()).thenReturn(null);
+
+        try {
+            tile.updateEntity();
+            org.junit.Assert.fail("expected the later persistent-data lookup to throw");
+        } catch (NullPointerException expected) {
+            // The defensive null check skips its block; the following unconditional lookup still throws.
+        }
+
+        assertTrue(this.sentToPlayer.isEmpty());
+    }
+
+    @Test
+    public void keepInventoryOnSyncWithNullInventoryLeavesTheSnapshotUntouched() {
+        when(this.config.getInt("keepInventoryOnSync")).thenReturn(1);
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        NBTTagCompound snapshot = snapshotTag();
+        NBTTagCompound originalInventory = (NBTTagCompound) snapshot.getTag("Inventory");
+        tile.setPlayerNBT(snapshot);
+        prepareSnapshotRestore();
+        setFinalField(EntityPlayer.class, this.player, "inventory", null);
+
+        tile.updateEntity();
+
+        org.junit.Assert.assertSame(
+            originalInventory,
+            tile.getPlayerNBT()
+                .getTag("Inventory"));
+        assertSame(tile.getPlayerNBT(), singlePacket(PacketNBT.class).tag);
+    }
+
+    @Test
+    public void resyncAtThirtyClampsHealthReductionToAtLeastOne() {
+        TestDualVertical tile = createHealthReductionTile(30);
+        IAttributeInstance health = mockHealthAttribute(20.0D);
+
+        tile.updateEntity();
+
+        verify(health).setBaseValue(1.0D);
+    }
+
+    @Test
+    public void resyncAtThirtyAppliesAFractionalHealthReduction() {
+        TestDualVertical tile = createHealthReductionTile(5);
+        IAttributeInstance health = mockHealthAttribute(20.0D);
+
+        tile.updateEntity();
+
+        verify(health).setBaseValue(15.0D);
+    }
+
+    @Test
+    public void resyncAtThirtySkipsSettingAnUnchangedMaxHealth() {
+        TestDualVertical tile = createHealthReductionTile(1);
+        IAttributeInstance health = mockHealthAttribute(1.0E20D);
+
+        tile.updateEntity();
+
+        verify(health, never()).setBaseValue(anyDouble());
+    }
+
     // ------------------------------------------------------------------ timeline constants
 
     @Test
@@ -507,12 +718,44 @@ public class TileEntityDualVerticalResyncTest {
         return tile;
     }
 
+    private TileEntityShellConstructor createConstructor() {
+        TileEntityShellConstructor tile = new TileEntityShellConstructor();
+        tile.setWorldObj(this.world);
+        tile.xCoord = SHELL_X;
+        tile.yCoord = SHELL_Y;
+        tile.zCoord = SHELL_Z;
+        tile.face = 0;
+        tile.setPlayerName(PLAYER_NAME);
+        tile.top = false;
+        return tile;
+    }
+
     /** A snapshot that already carries an inventory, so the unmockable dummy-player branch is skipped. */
     private static NBTTagCompound snapshotTag() {
         NBTTagCompound tag = new NBTTagCompound();
         tag.setTag("Inventory", new NBTTagCompound());
         tag.setInteger("sync_playerGameMode", GameType.SURVIVAL.getID());
         return tag;
+    }
+
+    private TestDualVertical createHealthReductionTile(int reduction) {
+        TestDualVertical tile = createTile(new TestDualVertical(), 0);
+        tile.resyncPlayer = 31;
+        tile.setPlayerNBT(snapshotTag());
+        prepareSnapshotRestore();
+        NBTTagCompound data = new NBTTagCompound();
+        NBTTagCompound persisted = new NBTTagCompound();
+        persisted.setInteger("Sync_HealthReduction", reduction);
+        data.setTag("PlayerPersisted", persisted);
+        when(this.player.getEntityData()).thenReturn(data);
+        return tile;
+    }
+
+    private IAttributeInstance mockHealthAttribute(double baseValue) {
+        IAttributeInstance health = mock(IAttributeInstance.class);
+        when(health.getBaseValue()).thenReturn(baseValue);
+        when(this.player.getEntityAttribute(SharedMonsterAttributes.maxHealth)).thenReturn(health);
+        return health;
     }
 
     private <T extends AbstractPacket> T singlePacket(Class<T> type) {

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -25,6 +26,7 @@ import net.minecraft.server.management.ServerConfigurationManager;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.apache.logging.log4j.Logger;
@@ -117,6 +119,16 @@ public class TileEntityShellConstructorTest {
             return field.getInt(tile);
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("unable to read powReceived", e);
+        }
+    }
+
+    private static void setRfIntake(TileEntityDualVertical tile, int value) {
+        try {
+            Field field = TileEntityDualVertical.class.getDeclaredField("rfIntake");
+            field.setAccessible(true);
+            field.setInt(tile, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to set rfIntake", e);
         }
     }
 
@@ -586,6 +598,80 @@ public class TileEntityShellConstructorTest {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError("unable to write " + owner.getSimpleName() + "." + name, e);
         }
+    }
+
+    @Test
+    public void topHalfWithoutPairKeepsItsOwnProgressAndDoorState() {
+        TileEntityShellConstructor top = createTile(0, 65, 0);
+        top.top = true;
+        top.constructionProgress = 12.0F;
+        top.doorOpen = false;
+
+        top.updateEntity();
+
+        assertEquals(12.0F, top.constructionProgress, 0.0F);
+        assertFalse(top.doorOpen);
+    }
+
+    @Test
+    public void remoteWorldSkipsWatcherDoorCloseRegistrationAndIntakePublish() {
+        this.world.isRemote = true;
+        try {
+            when(this.world.getWorldTime()).thenReturn(200L);
+            TileEntityShellConstructor tile = createTile(0, 64, 0);
+            tile.setPlayerName("Alice");
+            tile.doorOpen = true;
+            tile.doorTime = 40;
+            setPowReceived(tile, 40);
+            setRfIntake(tile, 40);
+
+            tile.updateEntity();
+
+            assertEquals(40.0F, tile.prevPower, 0.0F);
+            assertEquals(40.0F, tile.constructionProgress, 0.0F);
+            assertTrue(tile.doorOpen);
+            assertEquals(40, tile.doorTime);
+            assertEquals("the client skips the server intake reset", 40, getPowReceived(tile));
+            assertFalse(ShellHandler.isShellAlreadyRegistered(tile));
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void powerWatcherIgnoresAnOfflinePlayer() {
+        withPowerWatcher((shellHandler, player) -> {
+            TileEntityShellConstructor tile = createTile(0, 64, 0);
+            tile.setPlayerName("Bob");
+            setPowReceived(tile, 40);
+
+            tile.updateEntity();
+
+            assertEquals(40.0F, tile.prevPower, 0.0F);
+            shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(any(), any(), anyBoolean()), never());
+        });
+    }
+
+    @Test
+    public void updatePublishesWhenOnlyTheRelativeIntakeDeltaExceedsTheThreshold() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+        ShellHandler.addShell("Alice", tile, false);
+        setPowReceived(tile, 4);
+
+        tile.updateEntity();
+
+        assertEquals(4, getRfIntake(tile));
+        assertEquals(0, tile.rfBuffer);
+        verify(this.world, times(1)).markBlockForUpdate(0, 64, 0);
+    }
+
+    @Test
+    public void activationRejectsFakePlayers() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+
+        assertFalse(tile.onActivated(this.world, 0, 64, 0, mock(FakePlayer.class), 1, 0.5F, 0.5F, 0.5F));
+        assertEquals("", tile.getPlayerName());
     }
 
     @Test

@@ -443,6 +443,16 @@ public class SyncLifecycleTest {
         assertNull(Sync.treadmillEntityHashMap.get(EntityPig.class));
     }
 
+    @Test
+    public void processIMCValidMessageFromASenderLogsAndRegistersTheEntity() throws Exception {
+        Sync.treadmillEntityHashMap.clear();
+
+        new Sync()
+            .processIMC(imcEvent(imcMessage("testmod", "treadmill", "net.minecraft.entity.passive.EntityChicken:7")));
+
+        assertEquals(Integer.valueOf(7), Sync.treadmillEntityHashMap.get(EntityChicken.class));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /** {@code updateSession("hardMode", x)} carries an autoboxed {@link Integer}; returns it for comparison. */
@@ -456,6 +466,14 @@ public class SyncLifecycleTest {
         Constructor<IMCMessage> constructor = IMCMessage.class.getDeclaredConstructor(String.class, Object.class);
         constructor.setAccessible(true);
         return constructor.newInstance(key, value);
+    }
+
+    private static IMCMessage imcMessage(String sender, String key, Object value) throws Exception {
+        IMCMessage message = imcMessage(key, value);
+        Field senderField = IMCMessage.class.getDeclaredField("sender");
+        senderField.setAccessible(true);
+        senderField.set(message, sender);
+        return message;
     }
 
     /**

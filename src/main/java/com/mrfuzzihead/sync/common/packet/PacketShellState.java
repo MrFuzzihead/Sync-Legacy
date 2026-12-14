@@ -69,9 +69,10 @@ public class PacketShellState extends AbstractPacket {
     /** Reads the shared per-shell payload, without the leading removal flag, into a fresh holder. */
     static PacketShellState readStateFrom(ByteBuf buffer) {
         PacketShellState state = new PacketShellState();
-        state.x = buffer.readInt();
-        state.y = buffer.readInt();
-        state.z = buffer.readInt();
+        PacketBuf.Pos pos = PacketBuf.readPos(buffer);
+        state.x = pos.x;
+        state.y = pos.y;
+        state.z = pos.z;
         state.dim = buffer.readInt();
         state.buildProgress = buffer.readFloat();
         state.powerReceived = buffer.readFloat();

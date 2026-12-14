@@ -1,20 +1,30 @@
 package com.mrfuzzihead.sync.common.tileentity;
 
+import java.util.EnumMap;
 import java.util.List;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ChatComponentTranslation;
+import net.minecraft.util.DamageSource;
+import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
+import com.mrfuzzihead.sync.common.core.MorphCompat;
+import com.mrfuzzihead.sync.common.packet.PacketShellDeath;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 
 import cofh.api.tileentity.IEnergyInfo;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.Optional.Interface;
 import cpw.mods.fml.common.Optional.Method;
+import cpw.mods.fml.common.network.NetworkRegistry.TargetPoint;
+import ichun.common.core.network.PacketHandler;
 
 @Interface(iface = "cofh.api.tileentity.IEnergyInfo", modid = "CoFHCore")
 public class TileEntityShellConstructor extends TileEntityDualVertical implements IEnergyInfo {
@@ -102,6 +112,66 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
             }
 
             this.powReceived = 0;
+        }
+    }
+
+    @Override
+    public boolean onActivated(World world, int x, int y, int z, EntityPlayer player, int side, float hitVecX,
+        float hitVecY, float hitVecZ) {
+        if (player instanceof FakePlayer) {
+            return false;
+        }
+
+        if (this.getPlayerName()
+            .equalsIgnoreCase("")) {
+            if (Sync.hasMorphMod && MorphCompat.hasMorph(player.getCommandSenderName())) {
+                player.addChatMessage(new ChatComponentTranslation("sync.isMorphed", new Object[0]));
+                return true;
+            }
+
+            this.setPlayerName(player.getCommandSenderName());
+            if (!world.isRemote && !player.capabilities.isCreativeMode) {
+                BlockDualVertical.withDamageType(
+                    "shellConstruct",
+                    () -> player.attackEntityFrom(
+                        DamageSource.outOfWorld,
+                        Sync.config.getInt("damageGivenOnShellConstruction")));
+            }
+
+            this.markPairForUpdate();
+            return true;
+        }
+
+        if (this.getPlayerName()
+            .equalsIgnoreCase(player.getCommandSenderName()) && player.capabilities.isCreativeMode) {
+            if (!world.isRemote) {
+                this.constructionProgress = Sync.config.getSessionInt("shellConstructionPowerRequirement");
+                ShellHandler.updatePlayerOfShells(player, null, true);
+                this.markPairForUpdate();
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    @Override
+    protected void broadcastShellDeath(World world, int x, int y, int z, TileEntityDualVertical broken) {
+        if (!this.getPlayerName()
+            .equalsIgnoreCase("")
+            && this.constructionProgress >= Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
+            EnumMap channels = Sync.channels;
+            PacketShellDeath packet = new PacketShellDeath(this.xCoord, this.yCoord, this.zCoord, this.face);
+            PacketHandler.sendToAllAround(
+                channels,
+                packet,
+                new TargetPoint(
+                    broken.getWorldObj().provider.dimensionId,
+                    this.xCoord,
+                    this.yCoord,
+                    this.zCoord,
+                    64.0));
         }
     }
 

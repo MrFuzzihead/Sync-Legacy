@@ -47,24 +47,22 @@ public class PacketSyncRequest extends AbstractPacket {
     }
 
     public void writeTo(ByteBuf buffer, Side side) {
-        buffer.writeInt(this.xCoord);
-        buffer.writeInt(this.yCoord);
-        buffer.writeInt(this.zCoord);
+        PacketBuf.writePos(buffer, this.xCoord, this.yCoord, this.zCoord);
         buffer.writeInt(this.dimID);
-        buffer.writeInt(this.shellPosX);
-        buffer.writeInt(this.shellPosY);
-        buffer.writeInt(this.shellPosZ);
+        PacketBuf.writePos(buffer, this.shellPosX, this.shellPosY, this.shellPosZ);
         buffer.writeInt(this.shellDimID);
     }
 
     public void readFrom(ByteBuf buffer, Side side) {
-        this.xCoord = buffer.readInt();
-        this.yCoord = buffer.readInt();
-        this.zCoord = buffer.readInt();
+        PacketBuf.Pos pos = PacketBuf.readPos(buffer);
+        this.xCoord = pos.x;
+        this.yCoord = pos.y;
+        this.zCoord = pos.z;
         this.dimID = buffer.readInt();
-        this.shellPosX = buffer.readInt();
-        this.shellPosY = buffer.readInt();
-        this.shellPosZ = buffer.readInt();
+        PacketBuf.Pos shellPos = PacketBuf.readPos(buffer);
+        this.shellPosX = shellPos.x;
+        this.shellPosY = shellPos.y;
+        this.shellPosZ = shellPos.z;
         this.shellDimID = buffer.readInt();
     }
 

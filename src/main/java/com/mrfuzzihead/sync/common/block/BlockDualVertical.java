@@ -1,6 +1,5 @@
 package com.mrfuzzihead.sync.common.block;
 
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Random;
 
@@ -10,13 +9,8 @@ import net.minecraft.block.material.Material;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.player.EntityPlayerMP;
-import net.minecraft.item.ItemBed;
-import net.minecraft.item.ItemMonsterPlacer;
-import net.minecraft.item.ItemNameTag;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
@@ -26,27 +20,19 @@ import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
-import net.minecraft.world.WorldServer;
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
-import net.minecraftforge.event.entity.player.PlayerDropsEvent;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.MorphCompat;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerEnterStorage;
-import com.mrfuzzihead.sync.common.packet.PacketShellDeath;
-import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
-import cpw.mods.fml.common.FMLCommonHandler;
-import cpw.mods.fml.common.network.NetworkRegistry.TargetPoint;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import ichun.common.core.EntityHelperBase;
 import ichun.common.core.network.PacketHandler;
 
 public class BlockDualVertical extends BlockContainer {
@@ -70,7 +56,7 @@ public class BlockDualVertical extends BlockContainer {
      * Runs {@code action} with the shared {@link DamageSource#outOfWorld} damage type swapped, restoring the
      * previous type even when the action throws.
      */
-    static void withDamageType(String damageType, Runnable action) {
+    public static void withDamageType(String damageType, Runnable action) {
         String previous = DamageSource.outOfWorld.damageType;
         DamageSource.outOfWorld.damageType = damageType;
         try {
@@ -157,147 +143,10 @@ public class BlockDualVertical extends BlockContainer {
                 dualVertical = bottom;
             }
 
-            if (dualVertical instanceof TileEntityShellConstructor) {
-                TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) dualVertical;
-                if (shellConstructor.getPlayerName()
-                    .equalsIgnoreCase("")) {
-                    if (Sync.hasMorphMod && MorphCompat.hasMorph(player.getCommandSenderName())) {
-                        player.addChatMessage(new ChatComponentTranslation("sync.isMorphed", new Object[0]));
-                        return true;
-                    }
-
-                    shellConstructor.setPlayerName(player.getCommandSenderName());
-                    if (!world.isRemote && !player.capabilities.isCreativeMode) {
-                        withDamageType(
-                            "shellConstruct",
-                            () -> player.attackEntityFrom(
-                                DamageSource.outOfWorld,
-                                Sync.config.getInt("damageGivenOnShellConstruction")));
-                    }
-
-                    shellConstructor.markPairForUpdate();
-                    return true;
-                }
-
-                if (shellConstructor.getPlayerName()
-                    .equalsIgnoreCase(player.getCommandSenderName()) && player.capabilities.isCreativeMode) {
-                    if (!world.isRemote) {
-                        shellConstructor.constructionProgress = Sync.config
-                            .getSessionInt("shellConstructionPowerRequirement");
-                        ShellHandler.updatePlayerOfShells(player, null, true);
-                        shellConstructor.markPairForUpdate();
-                    }
-
-                    return true;
-                }
-            } else if (dualVertical instanceof TileEntityShellStorage) {
-                TileEntityShellStorage shellStorage = (TileEntityShellStorage) dualVertical;
-                ItemStack itemStack = player.getCurrentEquippedItem();
-                if (itemStack != null) {
-                    if (itemStack.getItem() instanceof ItemNameTag) {
-                        if ((itemStack.hasDisplayName() || !dualVertical.getName()
-                            .equalsIgnoreCase("")) && (!itemStack.hasDisplayName()
-                                || !dualVertical.getName()
-                                    .equalsIgnoreCase(itemStack.getDisplayName()))) {
-                            dualVertical.setName(itemStack.hasDisplayName() ? itemStack.getDisplayName() : "");
-                            if (!player.capabilities.isCreativeMode && itemStack.stackSize-- <= 0) {
-                                player.setCurrentItemOrArmor(0, null);
-                            }
-
-                            shellStorage.markPairForUpdate();
-                            if (!world.isRemote) {
-                                EntityPlayerMP entityPlayerMP = FMLCommonHandler.instance()
-                                    .getMinecraftServerInstance()
-                                    .getConfigurationManager()
-                                    .func_152612_a(dualVertical.getPlayerName());
-                                if (entityPlayerMP != null) {
-                                    ShellHandler.updatePlayerOfShells(entityPlayerMP, null, true);
-                                }
-                            }
-
-                            return true;
-                        }
-
-                        return false;
-                    }
-
-                    if (itemStack.getItem() instanceof ItemBed) {
-                        shellStorage.isHomeUnit = !shellStorage.isHomeUnit;
-                        world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord, shellStorage.zCoord);
-                        world.markBlockForUpdate(shellStorage.xCoord, shellStorage.yCoord + 1, shellStorage.zCoord);
-                        if (!world.isRemote) {
-                            EntityPlayerMP entityPlayerMP = FMLCommonHandler.instance()
-                                .getMinecraftServerInstance()
-                                .getConfigurationManager()
-                                .func_152612_a(dualVertical.getPlayerName());
-                            if (entityPlayerMP != null) {
-                                ShellHandler.updatePlayerOfShells(entityPlayerMP, null, true);
-                            }
-                        }
-
-                        return true;
-                    }
-                }
-            }
+            return dualVertical.onActivated(world, x, y, z, player, side, hitVecX, hitVecY, hitVecZ);
         } else if (tileEntity instanceof TileEntityTreadmill) {
-            TileEntityTreadmill treadmill = (TileEntityTreadmill) tileEntity;
-            if (treadmill.back) {
-                treadmill = treadmill.pair;
-            }
-
-            if (treadmill != null && treadmill.getLatchedEntity() == null) {
-                double radius = 7.0;
-                List list = world.getEntitiesWithinAABB(
-                    EntityLiving.class,
-                    AxisAlignedBB
-                        .getBoundingBox(x - radius, y - radius, z - radius, x + radius, y + radius, z + radius));
-                if (list != null && !list.isEmpty()) {
-                    for (Object obj : list) {
-                        EntityLiving entityliving = (EntityLiving) obj;
-                        if (entityliving.getLeashed() && entityliving.getLeashedToEntity() == player
-                            && TileEntityTreadmill.isEntityValidForTreadmill(entityliving)) {
-                            if (!world.isRemote) {
-                                treadmill.setLatchedEntity(entityliving);
-                                treadmill.latchedHealth = entityliving.getHealth();
-                                entityliving.setLocationAndAngles(
-                                    treadmill.getMidCoord(0),
-                                    treadmill.yCoord + 0.175,
-                                    treadmill.getMidCoord(1),
-                                    treadmill.getFacingYaw(),
-                                    0.0F);
-                                world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
-                                entityliving.clearLeashed(true, !player.capabilities.isCreativeMode);
-                            }
-
-                            return true;
-                        }
-                    }
-                }
-
-                ItemStack itemStack = player.getCurrentEquippedItem();
-                if (itemStack != null && itemStack.getItem() instanceof ItemMonsterPlacer
-                    && (itemStack.getItemDamage() == 90 || itemStack.getItemDamage() == 95)
-                    && !world.isRemote) {
-                    Entity entity = ItemMonsterPlacer.spawnCreature(
-                        world,
-                        itemStack.getItemDamage(),
-                        treadmill.getMidCoord(0),
-                        treadmill.yCoord + 0.175,
-                        treadmill.getMidCoord(1));
-                    if (TileEntityTreadmill.isEntityValidForTreadmill(entity)) {
-                        treadmill.setLatchedEntity((EntityLiving) entity);
-                        treadmill.latchedHealth = ((EntityLiving) entity).getHealth();
-                        entity.setLocationAndAngles(
-                            treadmill.getMidCoord(0),
-                            treadmill.yCoord + 0.175,
-                            treadmill.getMidCoord(1),
-                            treadmill.getFacingYaw(),
-                            0.0F);
-                        world.markBlockForUpdate(treadmill.xCoord, treadmill.yCoord, treadmill.zCoord);
-                        return true;
-                    }
-                }
-            }
+            return ((TileEntityTreadmill) tileEntity)
+                .onActivated(world, x, y, z, player, side, hitVecX, hitVecY, hitVecZ);
         }
 
         return false;
@@ -478,63 +327,9 @@ public class BlockDualVertical extends BlockContainer {
     }
 
     public boolean removedByPlayer(World world, EntityPlayer player, int x, int y, int z, boolean willHarvest) {
-        if (!world.isRemote) {
-            TileEntityDualVertical dualVertical = getShellAt(world, x, y, z);
-            if (dualVertical != null) {
-                TileEntityDualVertical dualVerticalPair = getPair(world, x, y, z, dualVertical);
-                if (dualVerticalPair != null) {
-                    if (dualVerticalPair.pair == dualVertical) {
-                        world.playAuxSFX(
-                            2001,
-                            x,
-                            y + (dualVertical.top ? -1 : 1),
-                            z,
-                            Block.getIdFromBlock(Sync.blockDualVertical));
-                        world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
-                    } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
-                        world.playAuxSFX(
-                            2001,
-                            x,
-                            y + (dualVertical.top ? -1 : 1),
-                            z,
-                            Block.getIdFromBlock(Sync.blockDualVertical));
-                        world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
-                    }
-
-                    TileEntityDualVertical bottom = dualVerticalPair.top ? dualVertical : dualVerticalPair;
-                    if (!bottom.getPlayerName()
-                        .equalsIgnoreCase("")
-                        && !bottom.getPlayerName()
-                            .equalsIgnoreCase(player.getCommandSenderName())) {
-                        FMLCommonHandler.instance()
-                            .getMinecraftServerInstance()
-                            .getConfigurationManager()
-                            .sendChatMsg(
-                                new ChatComponentTranslation(
-                                    "sync.breakShellUnit",
-                                    new Object[] { player.getCommandSenderName(), bottom.getPlayerName() }));
-                    }
-
-                    if (!player.capabilities.isCreativeMode) {
-                        float f = 0.5F;
-                        double d = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                        double d1 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                        double d2 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                        EntityItem entityitem = new EntityItem(
-                            world,
-                            dualVertical.xCoord + d,
-                            dualVertical.yCoord + d1,
-                            dualVertical.zCoord + d2,
-                            new ItemStack(
-                                Sync.itemBlockPlacer,
-                                1,
-                                dualVertical instanceof TileEntityShellConstructor ? META_SHELL_CONSTRUCTOR
-                                    : META_SHELL_STORAGE));
-                        entityitem.delayBeforeCanPickup = 10;
-                        world.spawnEntityInWorld(entityitem);
-                    }
-                }
-            }
+        TileEntityDualVertical dualVertical = getShellAt(world, x, y, z);
+        if (dualVertical != null) {
+            dualVertical.onRemovedByPlayer(world, x, y, z, player, willHarvest);
         }
 
         return super.removedByPlayer(world, player, x, y, z, willHarvest);
@@ -544,141 +339,9 @@ public class BlockDualVertical extends BlockContainer {
         TileEntity tileEntity = world.getTileEntity(x, y, z);
         TileEntityDualVertical dualVertical = getShellAt(tileEntity);
         if (dualVertical != null) {
-            TileEntityDualVertical dualVerticalPair = getPair(world, x, y, z, dualVertical);
-            if (dualVerticalPair != null) {
-                if (dualVerticalPair.pair == dualVertical) {
-                    world.playAuxSFX(
-                        2001,
-                        x,
-                        y + (dualVertical.top ? -1 : 1),
-                        z,
-                        Block.getIdFromBlock(Sync.blockDualVertical));
-                    world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
-                } else if (dualVerticalPair.getClass() == dualVertical.getClass()) {
-                    world.playAuxSFX(
-                        2001,
-                        x,
-                        y + (dualVertical.top ? -1 : 1),
-                        z,
-                        Block.getIdFromBlock(Sync.blockDualVertical));
-                    world.setBlockToAir(x, y + (dualVertical.top ? -1 : 1), z);
-                }
-
-                TileEntityDualVertical dualVerticalBottom = dualVerticalPair.top ? dualVertical : dualVerticalPair;
-                if (!world.isRemote) {
-                    if (dualVerticalBottom instanceof TileEntityShellStorage && dualVerticalBottom.resyncPlayer == -10
-                        && ((TileEntityShellStorage) dualVertical).syncing
-                        && dualVertical.getPlayerNBT()
-                            .hasKey("Inventory")) {
-                        FakePlayer fake = new FakePlayer(
-                            (WorldServer) world,
-                            EntityHelperBase.getSimpleGameProfileFromName(dualVertical.getPlayerName()));
-                        fake.readFromNBT(dualVertical.getPlayerNBT());
-                        fake.setLocationAndAngles(x + 0.5, y, z + 0.5, dualVertical.getFacingYaw(), 0.0F);
-                        fake.captureDrops = true;
-                        fake.capturedDrops.clear();
-                        fake.inventory.dropAllItems();
-                        fake.captureDrops = false;
-                        PlayerDropsEvent event = new PlayerDropsEvent(
-                            fake,
-                            DamageSource.outOfWorld,
-                            fake.capturedDrops,
-                            false);
-                        if (!MinecraftForge.EVENT_BUS.post(event)) {
-                            for (EntityItem item : fake.capturedDrops) {
-                                fake.joinEntityItemWithWorld(item);
-                            }
-                        }
-
-                        EnumMap channels = Sync.channels;
-                        PacketShellDeath packet = new PacketShellDeath(
-                            dualVerticalBottom.xCoord,
-                            dualVerticalBottom.yCoord,
-                            dualVerticalBottom.zCoord,
-                            dualVerticalBottom.face);
-                        PacketHandler.sendToAllAround(
-                            channels,
-                            packet,
-                            new TargetPoint(
-                                dualVertical.getWorldObj().provider.dimensionId,
-                                dualVerticalBottom.xCoord,
-                                dualVerticalBottom.yCoord,
-                                dualVerticalBottom.zCoord,
-                                64.0));
-                    } else if (dualVerticalBottom instanceof TileEntityShellConstructor) {
-                        TileEntityShellConstructor shellConstructor = (TileEntityShellConstructor) dualVerticalBottom;
-                        if (!shellConstructor.getPlayerName()
-                            .equalsIgnoreCase("")
-                            && shellConstructor.constructionProgress
-                                >= Sync.config.getSessionInt("shellConstructionPowerRequirement")) {
-                            EnumMap channels = Sync.channels;
-                            PacketShellDeath packet = new PacketShellDeath(
-                                dualVerticalBottom.xCoord,
-                                dualVerticalBottom.yCoord,
-                                dualVerticalBottom.zCoord,
-                                dualVerticalBottom.face);
-                            PacketHandler.sendToAllAround(
-                                channels,
-                                packet,
-                                new TargetPoint(
-                                    dualVertical.getWorldObj().provider.dimensionId,
-                                    dualVerticalBottom.xCoord,
-                                    dualVerticalBottom.yCoord,
-                                    dualVerticalBottom.zCoord,
-                                    64.0));
-                        }
-                    }
-
-                    ShellHandler.removeShell(dualVerticalBottom.getPlayerName(), dualVerticalBottom);
-                    if (dualVerticalBottom.resyncPlayer > 25 && dualVerticalBottom.resyncPlayer < 120) {
-                        ShellHandler.syncInProgress.remove(dualVerticalBottom.getPlayerName());
-                        EntityPlayerMP syncingPlayer = FMLCommonHandler.instance()
-                            .getMinecraftServerInstance()
-                            .getConfigurationManager()
-                            .func_152612_a(dualVertical.getPlayerName());
-                        if (syncingPlayer != null) {
-                            withDamageType(
-                                "syncFail",
-                                () -> syncingPlayer.attackEntityFrom(DamageSource.outOfWorld, Float.MAX_VALUE));
-                        }
-                    }
-                }
-            }
+            dualVertical.onBroken(world, x, y, z);
         } else if (tileEntity instanceof TileEntityTreadmill) {
-            TileEntityTreadmill treadmill = (TileEntityTreadmill) tileEntity;
-            TileEntity tileEntityPair = world.getTileEntity(
-                treadmill.back ? (treadmill.face == 1 ? x + 1 : (treadmill.face == 3 ? x - 1 : x))
-                    : (treadmill.face == 1 ? x - 1 : (treadmill.face == 3 ? x + 1 : x)),
-                y,
-                treadmill.back ? (treadmill.face == 0 ? z - 1 : (treadmill.face == 2 ? z + 1 : z))
-                    : (treadmill.face == 0 ? z + 1 : (treadmill.face == 2 ? z - 1 : z)));
-            if (tileEntityPair instanceof TileEntityTreadmill) {
-                TileEntityTreadmill treadmillPair = (TileEntityTreadmill) tileEntityPair;
-                if (treadmillPair.pair == treadmill) {
-                    world.playAuxSFX(
-                        2001,
-                        treadmillPair.xCoord,
-                        treadmillPair.yCoord,
-                        treadmillPair.zCoord,
-                        Block.getIdFromBlock(Sync.blockDualVertical));
-                    world.setBlockToAir(treadmillPair.xCoord, treadmillPair.yCoord, treadmillPair.zCoord);
-                }
-
-                if (!treadmillPair.back && !world.isRemote) {
-                    float f = 0.5F;
-                    double d = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                    double d1 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                    double d2 = world.rand.nextFloat() * f + (1.0F - f) * 0.5;
-                    EntityItem entityitem = new EntityItem(
-                        world,
-                        treadmill.xCoord + d,
-                        treadmill.yCoord + d1,
-                        treadmill.zCoord + d2,
-                        new ItemStack(Sync.itemBlockPlacer, 1, META_TREADMILL));
-                    entityitem.delayBeforeCanPickup = 10;
-                    world.spawnEntityInWorld(entityitem);
-                }
-            }
+            ((TileEntityTreadmill) tileEntity).onBroken(world, x, y, z);
         }
 
         super.breakBlock(world, x, y, z, block, blockMeta);

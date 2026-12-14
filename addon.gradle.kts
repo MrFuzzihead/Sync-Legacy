@@ -113,7 +113,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
-        // Global backstop. The suite measures ~93% line / ~86% branch; the floor sits below that so a small
+        // Global backstop. The suite measures ~99% line / ~98% branch; the floor sits below that so a small
         // refactor does not fail CI, but a real regression does.
         rule {
             limit {
@@ -143,12 +143,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.82")
+                minimum = BigDecimal("0.98")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.66")
+                minimum = BigDecimal("0.98")
             }
         }
         rule {
@@ -160,12 +160,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.93")
+                minimum = BigDecimal("0.97")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.82")
+                minimum = BigDecimal("0.90")
             }
         }
         rule {
@@ -182,7 +182,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.96")
+                minimum = BigDecimal("0.97")
             }
         }
         rule {
@@ -194,12 +194,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.95")
+                minimum = BigDecimal("0.98")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.90")
+                minimum = BigDecimal("0.96")
             }
         }
         rule {

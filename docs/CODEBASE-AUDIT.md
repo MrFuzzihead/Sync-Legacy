@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 14: **93.1 % line / 86.4 % branch**, 741 unit tests, 94 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 15: **99.2 % line / 97.7 % branch**, 837 unit tests, 94 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -82,6 +82,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 12 | ARCH-6 respawn fallback (restore persisted shells from unloaded chunks), FEAT-3 config options (dimension blacklist, treadmill blacklist, keep inventory), packet client-handler tests, `Sync.preLoad`/`load` coverage, gameTest registry persistence | ✅ complete | `spotlessCheck`, `check` (564 tests), `gameTestServer` (94/94) | 87.8 % line / 71.0 % branch |
 | 13 | ARCH-9 full session-config sync, ARCH-14 dependency scope, FEAT-6 locale cleanup + translations, golden NBT corpus + absent/unknown-key tests, block/item/Waila/radial branch sweeps | ✅ complete | `spotlessCheck`, `check` (670 tests), `gameTestServer` (94/94) | 90.5 % line / 80.2 % branch |
 | 14 | REF-11 shared energy base, PERF-8 roster packet batching, REF-10 shell lookup helpers, core/shell/api/Sync branch sweeps | ✅ complete | `spotlessCheck`, `check` (741 tests), `gameTestServer` (94/94) | 93.1 % line / 86.4 % branch |
+| 15 | REF-10 full block→TE logic move, REF-13 packet position helpers, tileentity branch sweeps, packet/MorphCompat/leftover sweeps | ✅ complete | `spotlessCheck`, `check` (837 tests), `gameTestServer` (94/94) | 99.2 % line / 97.7 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -434,12 +435,24 @@ packet 0.93 / 0.82.
 **Verification:** `./gradlew spotlessCheck check` (741 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
 
+#### Batch 15 — block→TE logic move, packet pos helpers, tileentity and leftover coverage sweeps ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| REF-10 full move | `onBlockActivated`, `breakBlock` and `removedByPlayer` now delegate to `TileEntityDualVertical.onActivated`/`onBroken`/`onRemovedByPlayer` with per-type overrides in `TileEntityShellConstructor`, `TileEntityShellStorage` and `TileEntityTreadmill` (`broadcastShellDeath`/`onBrokenServer` split); `BlockDualVertical` dropped from 721 to 396 lines and keeps only lookup/dispatch/placement. Added the missing `World` import in the treadmill. | Existing 118 block tests, new treadmill/block cases, `gameTestServer` 94/94 |
+| REF-13 pos helpers | New `PacketBuf.writePos(ByteBuf, x, y, z)` and `PacketBuf.readPos(ByteBuf)` returning an immutable `Pos`; used in `PacketShellDeath`, `PacketPlayerEnterStorage`, `PacketZoomCamera`, `PacketSyncRequest`, `PacketShellState.writeStateTo/readStateFrom` and `PacketShellList`. | `PacketBufTest` byte-level order/edge cases; all existing codec byte-length pins unchanged |
+| Tileentity sweep | Treadmill `updateEntity`/`scanForEntities`/`tryLatch`/resync/particles/NBT branches, storage occupancy/power/preview `createPlayer`, constructor watcher/door branches, dual-vertical resync timeline/skin/treadmill-ring/health branches, preview-equip cache and `canSavePlayer` wrap. | `common.tileentity` 83.1 → 99.8 line / 67.9 → 99.5 branch; `TileEntityTreadmill` 76.4 → near-full |
+| Packet / Morph / leftover sweep | `PacketShellDeath` client branch (with a `WorldProvider` set on the mocked `WorldClient`), `PacketShellState` apply/tag branches, `PacketSession` remaining branches, `MorphCompat` delegation tests, `Sync` sender branch, item/radial/block leftover branches. | `common.packet` 94.8 → 99.2 / 84.1 → 92.9; `common.core` 100 / 98.8; block 100 / 98.7 |
+
+Floors ratcheted: global 0.98 / 0.96; tileentity 0.98 / 0.98; packet 0.97 / 0.90; core 0.98 / 0.97; block 0.98 / 0.96.
+
+**Verification:** `./gradlew spotlessCheck check` (837 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
-| REF-10 — move the block's game logic onto the tile entities | L-sized retarget of 26 block tests and a second wave of interaction churn; no correctness win over the new coverage |
-| REF-13 remainder — `writePos`/`readPos` packet helpers | Wire-format risk (field order is frozen); the `PacketZoomCamera` purity part is done, the helper extraction is not worth the churn yet |
 | REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
 | PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
 
@@ -730,10 +743,10 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 | REF-7 | **Collapse the shell models into a `ModelShellBase`** — 49 identical lines of `base`/`ceiling`/skirt renderers plus three byte-identical `setRotation` copies | ~120 duplicated lines; the door animation math is currently three copies that can drift | ✅ **Done (batch 6)** — golden hashes unchanged | M |
 | REF-8 | **Extract the radial selection into a pure function** (`pick(shells, deltaX, deltaY, lockedStorage, allowCrossDim, currentDim)`) | The same 25 lines exist in `EventHandler:81-115` and `TickHandlerClient:321-352`, including BUG-2 twice | ✅ **Done (batch 1)** as `RadialMenuSelection` | M |
 | REF-9 | **Name the resync sequence** — replace the `60/40/30/25/0/-10` cascade with constants and per-step hooks (`onResyncTick60`, `onOccupied`), removing four `getClass() == …` casts | 230-line method; the hardest code in the mod to reason about, and the one with no tests | ✅ **Done (batch 6)** — `RESYNC_*` + `onResync*`; assertions unchanged | L |
-| REF-10 | **Move block game logic onto the tile entities** — `onBlockActivated` is 171 lines doing three unrelated jobs, `breakBlock` is 143 lines | `BlockDualVertical` has 34 `instanceof` checks and reaches into `latchedEnt` directly; one `getShellAt()` helper replaces 5 copies of the "look at `y±1` and cast" block | ✅ **Partly done (batch 14)** — `getShellAt`/`getPair`/`resolveBottomShell` helpers replace the duplicated lookups and `latchedEnt` is reached through `getLatchedEntity`/`setLatchedEntity`; moving the game logic onto the TEs remains deferred | L |
+| REF-10 | **Move block game logic onto the tile entities** — `onBlockActivated` is 171 lines doing three unrelated jobs, `breakBlock` is 143 lines | `BlockDualVertical` has 34 `instanceof` checks and reaches into `latchedEnt` directly; one `getShellAt()` helper replaces 5 copies of the "look at `y±1` and cast" block | ✅ **Done (batch 14 + 15)** — `getShellAt`/`getPair`/`resolveBottomShell` helpers, `onActivated`/`onBroken`/`onRemovedByPlayer`/`onBrokenServer`/`broadcastShellDeath` on the TEs, block reduced from 721 to 396 lines as a dispatcher; block suite + gameTest green | L |
 | REF-11 | **Shared energy-handler base** for the three powered TEs (`receiveEnergy` differs only in the cap) | Three copies of `extractEnergy`/`getEnergyStored`/`getMaxEnergyStored`/`canConnectEnergy` | ✅ **Done (batch 14)** — `EnergyHandlerBase` provides the three zero-returning methods plus `canConnectEnergy` via `isConnectionBlocked()`; `@Optional.Interface` stays on the concrete classes and the base references no `cofh.*` type | M |
 | REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | ✅ **Done (batch 6)** — `buildPixels(...)`; golden hash unchanged | S/M |
-| REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | ✅ **Partly done (batch 10)** — `PacketZoomCamera` decode is pure and applies state in `execute`; the `writePos`/`readPos` helper extraction is deferred (wire-order churn) | M |
+| REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | ✅ **Done (batch 10 + 15)** — `PacketZoomCamera` decode is pure, and `PacketBuf.writePos`/`readPos` (immutable `Pos`) is used by `PacketShellDeath`, `PacketPlayerEnterStorage`, `PacketZoomCamera`, `PacketSyncRequest`, `PacketShellState`/`PacketShellList`; byte lengths unchanged | M |
 
 **Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. `acceptableRemoteVersions` does not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
 

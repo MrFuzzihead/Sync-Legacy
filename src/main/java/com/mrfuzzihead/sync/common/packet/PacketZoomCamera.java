@@ -31,9 +31,7 @@ public class PacketZoomCamera extends AbstractPacket {
     }
 
     public void writeTo(ByteBuf buffer, Side side) {
-        buffer.writeInt((int) Math.floor(this.posX));
-        buffer.writeInt((int) Math.floor(this.posY));
-        buffer.writeInt((int) Math.floor(this.posZ));
+        PacketBuf.writePos(buffer, this.posX, this.posY, this.posZ);
         buffer.writeInt(this.dimID);
         buffer.writeInt(this.zoomFace);
         buffer.writeBoolean(this.zoom);
@@ -41,9 +39,10 @@ public class PacketZoomCamera extends AbstractPacket {
     }
 
     public void readFrom(ByteBuf buffer, Side side) {
-        this.posX = buffer.readInt();
-        this.posY = buffer.readInt();
-        this.posZ = buffer.readInt();
+        PacketBuf.Pos pos = PacketBuf.readPos(buffer);
+        this.posX = pos.x;
+        this.posY = pos.y;
+        this.posZ = pos.z;
         this.dimID = buffer.readInt();
         this.zoomFace = buffer.readInt();
         this.zoom = buffer.readBoolean();

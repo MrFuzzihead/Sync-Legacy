@@ -28,15 +28,14 @@ public class PacketPlayerEnterStorage extends AbstractPacket {
     }
 
     public void writeTo(ByteBuf buffer, Side side) {
-        buffer.writeInt(this.x);
-        buffer.writeInt(this.y);
-        buffer.writeInt(this.z);
+        PacketBuf.writePos(buffer, this.x, this.y, this.z);
     }
 
     public void readFrom(ByteBuf buffer, Side side) {
-        this.x = buffer.readInt();
-        this.y = buffer.readInt();
-        this.z = buffer.readInt();
+        PacketBuf.Pos pos = PacketBuf.readPos(buffer);
+        this.x = pos.x;
+        this.y = pos.y;
+        this.z = pos.z;
     }
 
     public void execute(Side side, EntityPlayer player) {

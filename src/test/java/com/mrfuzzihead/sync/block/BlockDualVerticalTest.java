@@ -23,6 +23,9 @@ import java.util.Random;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityClientPlayerMP;
+import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityChicken;
@@ -577,8 +580,151 @@ public class BlockDualVerticalTest {
     }
 
     @Test
+    public void registerBlockIconsUsesThePlaceholderTexture() {
+        IIconRegister register = mock(IIconRegister.class);
+
+        this.block.registerBlockIcons(register);
+
+        verify(register).registerIcon("sync:dvBlockPlaceholder");
+    }
+
+    @Test
     public void isLocalPlayerRejectsNullNames() {
         assertFalse(this.block.isLocalPlayer(null));
+    }
+
+    @Test
+    public void isLocalPlayerMatchesTheClientPlayerName() {
+        Minecraft minecraft = mock(Minecraft.class);
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        when(player.getCommandSenderName()).thenReturn("Alice");
+        minecraft.thePlayer = player;
+
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+
+            assertTrue(this.block.isLocalPlayer("Alice"));
+            assertTrue(this.block.isLocalPlayer("alice"));
+            assertFalse(this.block.isLocalPlayer("Bob"));
+            assertFalse(this.block.isLocalPlayer(null));
+
+            minecraft.thePlayer = null;
+            assertFalse(this.block.isLocalPlayer("Alice"));
+        }
+    }
+
+    @Test
+    public void getDistanceMeasuresFromTheClientPlayer() {
+        Minecraft minecraft = mock(Minecraft.class);
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        player.posX = 0.5D;
+        player.posZ = 0.5D;
+        setBoundingBox(player, AxisAlignedBB.getBoundingBox(0.0D, 2.0D, 0.0D, 1.0D, 3.0D, 1.0D));
+        minecraft.thePlayer = player;
+
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+
+            assertEquals(0.0D, this.block.getDistance(0, 2, 0), 0.0001D);
+        }
+    }
+
+    @Test
+    public void setBlockBoundsShrinksOccupiedStorageOnlyForTheLocalPlayerInRange() {
+        this.world.isRemote = true;
+        TileEntityShellStorage bottom = new TileEntityShellStorage();
+        bottom.setWorldObj(this.world);
+        bottom.setPlayerName("Alice");
+        bottom.occupied = true;
+        bottom.top = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(bottom);
+
+        TileEntityShellStorage top = new TileEntityShellStorage();
+        top.setWorldObj(this.world);
+        top.setPlayerName("Alice");
+        top.top = true;
+        top.pair = bottom;
+        when(this.world.getTileEntity(4, 3, 3)).thenReturn(top);
+
+        Minecraft minecraft = mock(Minecraft.class);
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        when(player.getCommandSenderName()).thenReturn("Alice");
+        minecraft.thePlayer = player;
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+
+            player.posX = 1.5D;
+            player.posZ = 3.5D;
+            setBoundingBox(player, AxisAlignedBB.getBoundingBox(1.5D, 2.0D, 3.5D, 2.5D, 3.0D, 4.5D));
+            this.block.setBlockBoundsBasedOnState(this.world, 1, 2, 3);
+            assertEquals(0.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+            player.posX = 5.3D;
+            player.posZ = 3.5D;
+            setBoundingBox(player, AxisAlignedBB.getBoundingBox(5.3D, 3.0D, 3.5D, 6.3D, 4.0D, 4.5D));
+            this.block.setBlockBoundsBasedOnState(this.world, 4, 3, 3);
+            assertEquals(0.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+            player.posX = 2.3D;
+            player.posZ = 3.5D;
+            setBoundingBox(player, AxisAlignedBB.getBoundingBox(2.3D, 2.0D, 3.5D, 3.3D, 3.0D, 4.5D));
+            this.block.setBlockBoundsBasedOnState(this.world, 1, 2, 3);
+            assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+            player.posX = 10.3D;
+            player.posZ = 3.5D;
+            setBoundingBox(player, AxisAlignedBB.getBoundingBox(10.3D, 3.0D, 3.5D, 11.3D, 4.0D, 4.5D));
+            this.block.setBlockBoundsBasedOnState(this.world, 4, 3, 3);
+            assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void addCollisionBoxesForOccupiedStorageOnClientDependsOnTheLocalPlayer() {
+        TileEntityShellStorage storage = new TileEntityShellStorage();
+        storage.setWorldObj(this.world);
+        storage.face = 1;
+        storage.occupied = true;
+        storage.syncing = false;
+        storage.setPlayerName("Alice");
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(storage);
+        this.world.isRemote = true;
+
+        Minecraft minecraft = mock(Minecraft.class);
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        when(player.getCommandSenderName()).thenReturn("Alice");
+        minecraft.thePlayer = player;
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+            AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+            List<Object> localBoxes = new ArrayList<Object>();
+            this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, localBoxes, null);
+            assertEquals(3, localBoxes.size());
+
+            minecraft.thePlayer = null;
+            List<Object> otherBoxes = new ArrayList<Object>();
+            this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, otherBoxes, null);
+            assertEquals(1, otherBoxes.size());
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    private static void setBoundingBox(Entity entity, AxisAlignedBB box) {
+        try {
+            Field field = Entity.class.getDeclaredField("boundingBox");
+            field.setAccessible(true);
+            field.set(entity, box);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unable to set the entity bounding box", e);
+        }
     }
 
     @Test
@@ -1195,6 +1341,30 @@ public class BlockDualVerticalTest {
         verify(testWorld).playAuxSFX(2001, 20, 64, 11, Block.getIdFromBlock(Sync.blockDualVertical));
         verify(testWorld).setBlockToAir(20, 64, 11);
         verify(testWorld, never()).spawnEntityInWorld(any(Entity.class));
+    }
+
+    @Test
+    public void removedByPlayerTopHalfWithAStalePartnerClearsTheBottomHalf() {
+        TileEntityShellConstructor bottom = new TileEntityShellConstructor();
+        bottom.setWorldObj(this.world);
+        bottom.top = false;
+        bottom.xCoord = 10;
+        bottom.yCoord = 64;
+        bottom.zCoord = 10;
+        TileEntityShellConstructor top = new TileEntityShellConstructor();
+        top.setWorldObj(this.world);
+        top.top = true;
+        top.xCoord = 10;
+        top.yCoord = 65;
+        top.zCoord = 10;
+        top.pair = null;
+        when(this.world.getTileEntity(10, 65, 10)).thenReturn(top);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(bottom);
+
+        this.block.removedByPlayer(this.world, createPlayer(false), 10, 65, 10, true);
+
+        verify(this.world).playAuxSFX(2001, 10, 64, 10, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(this.world).setBlockToAir(10, 64, 10);
     }
 
     @Test

@@ -309,6 +309,19 @@ public class BlockDualVerticalInteractionTest {
         verify(this.world).markBlockForUpdate(10, 65, 10);
     }
 
+    @Test
+    public void aBedTogglesAnExistingHomeUnitOff() {
+        TileEntityShellStorage storage = storage(10, 64, 10);
+        storage.isHomeUnit = true;
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(storage);
+        EntityPlayer player = player("Alice", false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemBed()));
+
+        assertTrue(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+
+        assertFalse(storage.isHomeUnit);
+    }
+
     // ------------------------------------------------------------------ breaking a half
 
     @Test

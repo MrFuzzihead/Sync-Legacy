@@ -2,11 +2,13 @@ package com.mrfuzzihead.sync.tileentity;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -15,32 +17,44 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Random;
 
+import net.minecraft.block.Block;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.particle.EffectRenderer;
+import net.minecraft.client.particle.EntityFX;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.passive.EntityPig;
 import net.minecraft.entity.passive.EntityTameable;
 import net.minecraft.entity.passive.EntityWolf;
+import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S35PacketUpdateTileEntity;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.IIcon;
 import net.minecraft.world.World;
+import net.minecraft.world.WorldProvider;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.InOrder;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
+import com.mrfuzzihead.sync.common.core.CommonProxy;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 
 import cofh.api.energy.IEnergyHandler;
@@ -62,12 +76,20 @@ public class TileEntityTreadmillTest {
 
     private boolean previousCoFHCore;
 
+    private CommonProxy previousProxy;
+
+    private Block previousBlockDualVertical;
+
+    private MockedStatic<Minecraft> minecraftStatic;
+
     private World world;
 
     @Before
     public void setUp() {
         this.previousConfig = Sync.config;
         this.previousCoFHCore = Sync.hasCoFHCore;
+        this.previousProxy = Sync.proxy;
+        this.previousBlockDualVertical = Sync.blockDualVertical;
         this.previousTreadmillEntityMap = new HashMap<Class<? extends EntityLiving>, Integer>(
             Sync.treadmillEntityHashMap);
         this.config = mock(Config.class);
@@ -81,8 +103,14 @@ public class TileEntityTreadmillTest {
 
     @After
     public void tearDown() {
+        if (this.minecraftStatic != null) {
+            this.minecraftStatic.close();
+            this.minecraftStatic = null;
+        }
         Sync.hasCoFHCore = this.previousCoFHCore;
         Sync.config = this.previousConfig;
+        Sync.proxy = this.previousProxy;
+        Sync.blockDualVertical = this.previousBlockDualVertical;
         Sync.treadmillEntityHashMap.clear();
         if (this.previousTreadmillEntityMap != null) {
             Sync.treadmillEntityHashMap.putAll(this.previousTreadmillEntityMap);
@@ -119,10 +147,46 @@ public class TileEntityTreadmillTest {
         return pig;
     }
 
-    private List<Object> listOf(Object entity) {
+    private List<Object> listOf(Object... entities) {
         List<Object> list = new ArrayList<Object>();
-        list.add(entity);
+        for (Object entity : entities) {
+            list.add(entity);
+        }
         return list;
+    }
+
+    private static void attachWorldProvider(World world) {
+        try {
+            Field field = World.class.getField("provider");
+            field.setAccessible(true);
+            WorldProvider provider = mock(WorldProvider.class);
+            provider.dimensionId = 0;
+            field.set(world, provider);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("unable to attach a world provider", e);
+        }
+    }
+
+    /** Random whose float stream is fixed, so particle branches are deterministic. */
+    private static final class FixedFloatRandom extends Random {
+
+        private static final long serialVersionUID = 1L;
+
+        private final float value;
+
+        private FixedFloatRandom(float value) {
+            this.value = value;
+        }
+
+        @Override
+        public float nextFloat() {
+            return this.value;
+        }
+
+        @Override
+        public int nextInt(int bound) {
+            return 0;
+        }
     }
 
     @Test
@@ -699,5 +763,586 @@ public class TileEntityTreadmillTest {
         assertTrue(TileEntityTreadmill.isEntityValidForTreadmill(wolf));
         assertTrue(treadmill.powerOutput() > 0.0F);
         assertEquals(6.0F, treadmill.powerOutput(), 0.0001F);
+    }
+
+    @Test
+    public void resyncCoordinatesFollowEveryFaceAndBackCombination() {
+        for (int face = 0; face < 4; face++) {
+            for (boolean back : new boolean[] { false, true }) {
+                TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, face);
+                treadmill.back = back;
+                treadmill.resync = true;
+                treadmill.latchedEntId = -1;
+                Mockito.clearInvocations(this.world);
+                when(this.world.getTileEntity(anyInt(), anyInt(), anyInt())).thenReturn(null);
+                when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+                    .thenReturn(new ArrayList<Object>());
+
+                treadmill.updateEntity();
+
+                int expectedX = back ? (face == 1 ? 11 : (face == 3 ? 9 : 10))
+                    : (face == 1 ? 9 : (face == 3 ? 11 : 10));
+                int expectedZ = back ? (face == 0 ? 9 : (face == 2 ? 11 : 10))
+                    : (face == 0 ? 11 : (face == 2 ? 9 : 10));
+                verify(this.world).getTileEntity(expectedX, 64, expectedZ);
+                assertFalse(treadmill.resync);
+                assertNull(treadmill.latchedEnt);
+            }
+        }
+    }
+
+    @Test
+    public void resyncIgnoresANonTreadmillTileEntity() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = -1;
+        when(this.world.getTileEntity(anyInt(), anyInt(), anyInt())).thenReturn(mock(TileEntity.class));
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.pair);
+    }
+
+    @Test
+    public void resyncServerLatchesAValidEntityInsideTheExpandedBox() {
+        this.world.isRemote = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        treadmill.updateEntity();
+
+        assertEquals(pig, treadmill.latchedEnt);
+        assertEquals(pig.getHealth(), treadmill.latchedHealth, 0.0F);
+        verify(this.world).markBlockForUpdate(10, 64, 10);
+    }
+
+    private void assertResyncServerScanAccepts(double x, double y, double z, boolean accepted) {
+        this.world.isRemote = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+        EntityPig pig = createPig(x, y, z);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        treadmill.updateEntity();
+
+        if (accepted) {
+            assertEquals(pig, treadmill.latchedEnt);
+        } else {
+            assertNull(treadmill.latchedEnt);
+        }
+    }
+
+    @Test
+    public void resyncServerScanCoversInvalidEntityAndPositionGuards() {
+        assertResyncServerScanAccepts(10.5, 64.175, 11.0, true);
+        assertResyncServerScanAccepts(10.0, 64.175, 11.0, false);
+        assertResyncServerScanAccepts(11.0, 64.175, 11.0, false);
+        assertResyncServerScanAccepts(10.5, 63.0, 11.0, false);
+        assertResyncServerScanAccepts(10.5, 65.0, 11.0, false);
+        assertResyncServerScanAccepts(10.5, 64.175, 10.0, false);
+        assertResyncServerScanAccepts(10.5, 64.175, 12.0, false);
+
+        this.world.isRemote = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+        EntityItem item = new EntityItem(null);
+        item.setPosition(10.5, 64.175, 11.0);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(item));
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+    }
+
+    private void assertIdleScanAccepts(double x, double y, double z, boolean accepted) {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityPig pig = createPig(x, y, z);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        treadmill.updateEntity();
+
+        if (accepted) {
+            assertEquals(pig, treadmill.latchedEnt);
+        } else {
+            assertNull(treadmill.latchedEnt);
+        }
+    }
+
+    @Test
+    public void idleScanCoversInvalidEntityAndEveryPositionGuard() {
+        assertIdleScanAccepts(10.5, 64.175, 11.0, true);
+        assertIdleScanAccepts(10.3, 64.175, 11.0, false);
+        assertIdleScanAccepts(10.7, 64.175, 11.0, false);
+        assertIdleScanAccepts(10.5, 64.1, 11.0, false);
+        assertIdleScanAccepts(10.5, 64.2, 11.0, false);
+        assertIdleScanAccepts(10.5, 64.175, 10.8, false);
+        assertIdleScanAccepts(10.5, 64.175, 11.2, false);
+
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityItem item = new EntityItem(null);
+        item.setPosition(10.5, 64.175, 11.0);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(item));
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientResyncSkipsMissingOrDistantEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        when(this.world.getEntityByID(7)).thenReturn(null);
+        TileEntityTreadmill missing = createTreadmill(10, 64, 10, 0);
+        missing.resync = true;
+        missing.latchedEntId = 7;
+
+        missing.updateEntity();
+
+        assertNull(missing.latchedEnt);
+
+        TileEntityTreadmill distant = createTreadmill(10, 64, 10, 0);
+        distant.resync = true;
+        distant.latchedEntId = 7;
+        when(this.world.getEntityByID(7)).thenReturn(createPig(0.0, 64.0, 0.0));
+
+        distant.updateEntity();
+
+        assertNull(distant.latchedEnt);
+    }
+
+    @Test
+    public void clientResyncClearsLatchedEntityForUnregisteredLivingEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        when(this.world.getEntityByID(7)).thenReturn(pig);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.resync = true;
+        treadmill.latchedEntId = 7;
+        treadmill.latchedEnt = pig;
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+        assertEquals(7, treadmill.latchedEntId);
+        assertEquals(0.0F, treadmill.latchedHealth, 0.0F);
+    }
+
+    @Test
+    public void clientPeriodicRefreshSkipsWhenAlreadyLatched() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(27L);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        verify(this.world, never()).getEntityByID(anyInt());
+        assertEquals(1, treadmill.timeRunning);
+    }
+
+    @Test
+    public void clientPeriodicRefreshSkipsWhenIdIsMissing() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(27L);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEntId = -1;
+
+        treadmill.updateEntity();
+
+        verify(this.world, never()).getEntityByID(anyInt());
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientPeriodicRefreshSkipsOffCadence() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        verify(this.world, never()).getEntityByID(anyInt());
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientPeriodicRefreshSkipsMissingEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(27L);
+        when(this.world.getEntityByID(7)).thenReturn(null);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        verify(this.world, times(1)).getEntityByID(7);
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientPeriodicRefreshSkipsDistantEntity() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(27L);
+        when(this.world.getEntityByID(7)).thenReturn(createPig(0.0, 64.0, 0.0));
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        verify(this.world, times(1)).getEntityByID(7);
+        assertNull(treadmill.latchedEnt);
+        assertEquals(0.0F, treadmill.latchedHealth, 0.0F);
+    }
+
+    @Test
+    public void clientDeadLatchedEntityRelatchesReplacement() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        EntityPig dead = createPig(10.5, 64.175, 11.0);
+        dead.setDead();
+        EntityPig replacement = createPig(10.5, 64.175, 11.0);
+        when(this.world.getEntityByID(7)).thenReturn(replacement);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = dead;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        assertEquals(replacement, treadmill.latchedEnt);
+        assertEquals(replacement.getHealth(), treadmill.latchedHealth, 0.0F);
+        assertEquals(1, treadmill.timeRunning);
+    }
+
+    @Test
+    public void clientDeadLatchedEntityStaysWhenLookupIsMissing() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        EntityPig dead = createPig(10.5, 64.175, 11.0);
+        dead.setDead();
+        when(this.world.getEntityByID(7)).thenReturn(null);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = dead;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        assertEquals(dead, treadmill.latchedEnt);
+        assertEquals(1, treadmill.timeRunning);
+    }
+
+    @Test
+    public void clientDeadLatchedEntityStaysWhenReplacementIsDistant() {
+        this.world.isRemote = true;
+        this.world.rand = new Random(0L);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        EntityPig dead = createPig(10.5, 64.175, 11.0);
+        dead.setDead();
+        when(this.world.getEntityByID(7)).thenReturn(createPig(0.0, 64.0, 0.0));
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = dead;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        assertEquals(dead, treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientUpdateClampsRunTimerAndCallsParticleHook() {
+        this.world.isRemote = true;
+        this.world.rand = new FixedFloatRandom(0.9F);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+        treadmill.latchedEntId = 7;
+        treadmill.timeRunning = 12000;
+
+        treadmill.updateEntity();
+
+        assertEquals(12000, treadmill.timeRunning);
+
+        this.world.rand = new FixedFloatRandom(0.0F);
+        TileEntityTreadmill particle = createTreadmill(10, 64, 10, 0);
+        particle.latchedEnt = createPig(10.5, 64.175, 11.0);
+        particle.latchedEntId = 7;
+
+        particle.updateEntity();
+
+        assertEquals(1, particle.timeRunning);
+    }
+
+    @Test
+    public void serverBackHalfDoesNotScanOrLatch() {
+        this.world.isRemote = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.back = true;
+        treadmill.latchedEntId = 7;
+
+        treadmill.updateEntity();
+
+        verify(this.world, never()).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void serverMaintenanceCoversEntityPushAndRelocationFaces() {
+        Sync.hasCoFHCore = false;
+        EntityItem item = new EntityItem(null);
+        item.setPosition(10.5, 64.175, 11.0);
+        EntityPlayer player = mock(EntityPlayer.class);
+        for (int face = 0; face < 4; face++) {
+            TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, face);
+            EntityPig latched = createPig(10.5, 64.175, 11.0);
+            EntityPig other = createPig(10.6, 64.175, 11.1);
+            Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+            treadmill.latchedEnt = latched;
+            treadmill.latchedHealth = latched.getHealth();
+            treadmill.timeRunning = 5;
+            when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+                .thenReturn(listOf(latched, item, player, other));
+
+            treadmill.updateEntity();
+
+            assertNull(treadmill.latchedEnt);
+            assertEquals(0, treadmill.timeRunning);
+            double otherVelocity = face == 1 || face == 2 ? -0.9 : 0.9;
+            double latchedVelocity = face == 1 || face == 2 ? -1.3 : 1.3;
+            if (face == 0 || face == 2) {
+                assertEquals(otherVelocity, other.motionZ, 0.0001);
+                assertEquals(latchedVelocity, latched.motionZ, 0.0001);
+            } else {
+                assertEquals(otherVelocity, other.motionX, 0.0001);
+                assertEquals(latchedVelocity, latched.motionX, 0.0001);
+            }
+        }
+    }
+
+    @Test
+    public void serverMaintenanceDropsLatchedEntityWhenHealthDrops() {
+        Sync.hasCoFHCore = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        pig.setHealth(4.0F);
+        treadmill.latchedEnt = pig;
+        treadmill.latchedHealth = 8.0F;
+        treadmill.timeRunning = 100;
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        treadmill.updateEntity();
+
+        assertNull(treadmill.latchedEnt);
+        assertEquals(0, treadmill.timeRunning);
+        verify(this.world).markBlockForUpdate(10, 64, 10);
+    }
+
+    @Test
+    public void serverMaintenanceKeepsTamedPetAndRescansLivingBase() {
+        Sync.hasCoFHCore = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityWolf wolf = new EntityWolf(null);
+        wolf.setTamed(true);
+        wolf.setSitting(false);
+        wolf.setPosition(10.5, 64.175, 11.0);
+        Sync.treadmillEntityHashMap.put(EntityWolf.class, 4);
+        treadmill.latchedEnt = wolf;
+        treadmill.latchedHealth = wolf.getHealth();
+        treadmill.timeRunning = 5;
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(wolf));
+
+        treadmill.updateEntity();
+
+        assertEquals(wolf, treadmill.latchedEnt);
+        assertEquals(6, treadmill.timeRunning);
+        verify(this.world, times(2)).getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class));
+    }
+
+    @Test
+    public void serverMaintenanceStopsIncrementingAtRunCap() {
+        Sync.hasCoFHCore = false;
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        EntityPig pig = createPig(10.5, 64.175, 11.0);
+        treadmill.latchedEnt = pig;
+        treadmill.latchedHealth = pig.getHealth();
+        treadmill.timeRunning = 12000;
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(listOf(pig));
+
+        treadmill.updateEntity();
+
+        assertEquals(pig, treadmill.latchedEnt);
+        assertEquals(12000, treadmill.timeRunning);
+    }
+
+    @Test
+    public void rfDistributionSkipsDualVerticalNeighbour() {
+        Sync.hasCoFHCore = true;
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+
+        TileEntity dualTile = mock(TileEntityDualVertical.class, withSettings().extraInterfaces(IEnergyHandler.class));
+        IEnergyHandler dual = (IEnergyHandler) dualTile;
+        when(this.world.getTileEntity(10, 64, 9)).thenReturn(dualTile);
+
+        sendRfEnergyToNearbyDevices(treadmill);
+
+        verify(dual, never()).canConnectEnergy(any(ForgeDirection.class));
+        verify(dual, never()).receiveEnergy(any(ForgeDirection.class), anyInt(), anyBoolean());
+    }
+
+    @Test
+    public void rfDistributionSkipsHandlerThatRefusesSimulatedEnergy() {
+        Sync.hasCoFHCore = true;
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+
+        TileEntity tile = mock(TileEntity.class, withSettings().extraInterfaces(IEnergyHandler.class));
+        IEnergyHandler handler = (IEnergyHandler) tile;
+        when(handler.canConnectEnergy(ForgeDirection.SOUTH)).thenReturn(true);
+        when(handler.receiveEnergy(ForgeDirection.SOUTH, 4, true)).thenReturn(0);
+        when(this.world.getTileEntity(10, 64, 9)).thenReturn(tile);
+
+        sendRfEnergyToNearbyDevices(treadmill);
+
+        verify(handler).receiveEnergy(ForgeDirection.SOUTH, 4, true);
+        verify(handler, never()).receiveEnergy(any(ForgeDirection.class), anyInt(), eq(false));
+    }
+
+    @Test
+    public void descriptionPacketCarriesSerializedState() {
+        TileEntityTreadmill treadmill = createTreadmill(3, 4, 5, 2);
+        treadmill.timeRunning = 77;
+
+        S35PacketUpdateTileEntity packet = (S35PacketUpdateTileEntity) treadmill.getDescriptionPacket();
+
+        assertNotNull(packet);
+        assertEquals(
+            77,
+            packet.func_148857_g()
+                .getInteger("timeRunning"));
+        assertEquals(
+            2,
+            packet.func_148857_g()
+                .getInteger("face"));
+    }
+
+    @Test
+    public void readFromNbtHandlesAbsentKeysWithDefaults() {
+        TileEntityTreadmill treadmill = new TileEntityTreadmill();
+
+        treadmill.readFromNBT(new NBTTagCompound());
+
+        assertFalse(treadmill.back);
+        assertEquals(0, treadmill.face);
+        assertEquals(0, treadmill.latchedEntId);
+        assertEquals(0, treadmill.timeRunning);
+        assertTrue(treadmill.resync);
+    }
+
+    @Test
+    public void isEntityValidRejectsNonLivingEntity() {
+        assertFalse(TileEntityTreadmill.isEntityValidForTreadmill(new EntityItem(null)));
+    }
+
+    @Test
+    public void backHalfWithoutPairUsesOwnCoordinatesAndPower() {
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 5);
+        TileEntityTreadmill back = createTreadmill(10, 64, 10, 1);
+        back.back = true;
+        back.pair = null;
+        back.latchedEnt = createPig(0.5, 0.0, 0.5);
+
+        assertEquals(10.0, back.getMidCoord(0), 0.0001);
+        assertEquals(10.5, back.getMidCoord(1), 0.0001);
+        assertEquals(5.0F, back.powerOutput(), 0.0001F);
+    }
+
+    @Test
+    public void rfPerTickSaturatesToIntegerMax() {
+        assertEquals(Integer.MAX_VALUE, TileEntityTreadmill.rfPerTick(Float.MAX_VALUE, 1));
+    }
+
+    private EffectRenderer installParticleRenderer() {
+        this.minecraftStatic = Mockito.mockStatic(Minecraft.class);
+        Minecraft minecraft = mock(Minecraft.class);
+        EffectRenderer renderer = mock(EffectRenderer.class);
+        minecraft.effectRenderer = renderer;
+        this.minecraftStatic.when(() -> Minecraft.getMinecraft())
+            .thenReturn(minecraft);
+        Block block = mock(Block.class);
+        when(block.getIcon(anyInt(), anyInt())).thenReturn(mock(IIcon.class));
+        block.blockParticleGravity = 1.0F;
+        Sync.blockDualVertical = block;
+        attachWorldProvider(this.world);
+        return renderer;
+    }
+
+    private TileEntityTreadmill particleTreadmill(int face, int timeRunning, float randomValue) {
+        this.world.isRemote = true;
+        this.world.rand = new FixedFloatRandom(randomValue);
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, face);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+        treadmill.pair = createTreadmill(10, 64, 9, face);
+        treadmill.timeRunning = timeRunning;
+        return treadmill;
+    }
+
+    @Test
+    public void spawnParticlesRequiresLatchedEntityAndPair() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+        treadmill.pair = null;
+        treadmill.spawnParticles();
+
+        treadmill.latchedEnt = null;
+        treadmill.pair = createTreadmill(10, 64, 9, 0);
+        treadmill.spawnParticles();
+
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void spawnParticlesCoversEveryFacingAndSmokeBranch() {
+        EffectRenderer renderer = installParticleRenderer();
+        particleTreadmill(0, 0, 0.1F).spawnParticles();
+        verify(renderer, times(1)).addEffect(any(EntityFX.class));
+
+        Mockito.clearInvocations(renderer);
+        particleTreadmill(1, 12000, 0.6F).spawnParticles();
+        verify(renderer, times(1)).addEffect(any(EntityFX.class));
+
+        Mockito.clearInvocations(renderer);
+        particleTreadmill(2, 12000, 0.1F).spawnParticles();
+        verify(renderer, times(2)).addEffect(any(EntityFX.class));
+
+        Mockito.clearInvocations(renderer);
+        particleTreadmill(3, 12000, 0.6F).spawnParticles();
+        verify(renderer, times(1)).addEffect(any(EntityFX.class));
     }
 }

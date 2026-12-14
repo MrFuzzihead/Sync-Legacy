@@ -16,26 +16,39 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
+import java.util.UUID;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.entity.EntityOtherPlayerMP;
+import net.minecraft.client.renderer.ThreadDownloadImageData;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.entity.player.PlayerCapabilities;
+import net.minecraft.item.ItemNameTag;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.World;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import org.apache.logging.log4j.Logger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mojang.authlib.GameProfile;
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 
+import ichun.common.core.EntityHelperBase;
 import ichun.common.core.config.Config;
 
 /**
@@ -532,6 +545,360 @@ public class TileEntityShellStorageTest {
         this.shellHandler.verify(() -> ShellHandler.removeShell(PLAYER_NAME, tile));
         verify(this.world, times(1)).markBlockForUpdate(4, 64, 4);
         verify(this.world, times(1)).func_147453_f(4, 64, 4, null);
+    }
+
+    @Test
+    public void resyncOnServerSkipsTheClientPreview() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.resync = true;
+        tile.syncing = true;
+        tile.setPlayerName(PLAYER_NAME);
+
+        tile.updateEntity();
+
+        assertNull(tile.playerInstance);
+        assertEquals("", tile.renderedPlayerName);
+        assertFalse("the resync flag is consumed", tile.resync);
+    }
+
+    @Test
+    public void resyncOnClientBuildsThePreviewPlayerAndAppliesTheSnapshot() {
+        this.world.isRemote = true;
+        Minecraft minecraft = mock(Minecraft.class);
+        TextureManager textures = mock(TextureManager.class);
+        when(minecraft.getTextureManager()).thenReturn(textures);
+        when(textures.getTexture(any(ResourceLocation.class))).thenReturn(mock(ThreadDownloadImageData.class));
+        try (MockedStatic<Minecraft> minecraftStatic = Mockito.mockStatic(Minecraft.class);
+            MockedStatic<EntityHelperBase> helper = Mockito.mockStatic(EntityHelperBase.class);
+            MockedConstruction<EntityOtherPlayerMP> construction = Mockito
+                .mockConstruction(EntityOtherPlayerMP.class)) {
+            minecraftStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+            helper.when(() -> EntityHelperBase.getFullGameProfileFromName(any()))
+                .thenAnswer(invocation -> new GameProfile(UUID.randomUUID(), invocation.getArgument(0)));
+
+            TileEntityShellStorage withInventory = createIdleTile(4, 64, 4);
+            withInventory.resync = true;
+            withInventory.syncing = true;
+            withInventory.setPlayerName("Alice");
+            NBTTagCompound playerNbt = new NBTTagCompound();
+            playerNbt.setString("Inventory", "kept");
+            withInventory.setPlayerNBT(playerNbt);
+            withInventory.updateEntity();
+
+            assertEquals(
+                1,
+                construction.constructed()
+                    .size());
+            EntityOtherPlayerMP preview = construction.constructed()
+                .get(0);
+            assertSame(preview, withInventory.playerInstance);
+            assertEquals("Alice", withInventory.renderedPlayerName);
+            verify(preview).readFromNBT(playerNbt);
+
+            TileEntityShellStorage withoutInventory = createIdleTile(4, 64, 4);
+            withoutInventory.resync = true;
+            withoutInventory.syncing = true;
+            withoutInventory.setPlayerName("Bob");
+            withoutInventory.updateEntity();
+
+            assertEquals(
+                2,
+                construction.constructed()
+                    .size());
+            EntityOtherPlayerMP secondPreview = construction.constructed()
+                .get(1);
+            assertSame(secondPreview, withoutInventory.playerInstance);
+            verify(secondPreview, never()).readFromNBT(any());
+
+            TileEntityShellStorage cached = createIdleTile(4, 64, 4);
+            cached.resync = true;
+            cached.syncing = true;
+            cached.setPlayerName("Alice");
+            cached.renderedPlayerName = "Alice";
+            cached.updateEntity();
+            assertEquals(
+                "a cached preview name is reused",
+                2,
+                construction.constructed()
+                    .size());
+
+            TileEntityShellStorage notSyncing = createIdleTile(4, 64, 4);
+            notSyncing.resync = true;
+            notSyncing.syncing = false;
+            notSyncing.setPlayerName("Alice");
+            notSyncing.updateEntity();
+            assertEquals(
+                "a non-syncing unit has no preview",
+                2,
+                construction.constructed()
+                    .size());
+
+            TileEntityShellStorage unnamed = createIdleTile(4, 64, 4);
+            unnamed.resync = true;
+            unnamed.syncing = true;
+            unnamed.setPlayerName("");
+            unnamed.updateEntity();
+            assertEquals(
+                "an unnamed unit has no preview",
+                2,
+                construction.constructed()
+                    .size());
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void topHalfWithoutPairDoesNotMirrorAnything() {
+        TileEntityShellStorage top = createTile(4, 65, 4);
+        top.top = true;
+        top.occupationTime = 7;
+        top.hasPower = false;
+
+        top.updateEntity();
+
+        assertEquals(7, top.occupationTime);
+        assertFalse(top.hasPower);
+    }
+
+    @Test
+    public void updateSettlesEveryNonEmptyStateInsteadOfReturningEarly() {
+        TileEntityShellStorage occupied = createIdleTile(4, 64, 4);
+        occupied.occupied = true;
+        occupied.hasPower = false;
+        setPowReceived(occupied, 5);
+        when(this.world.getPlayerEntityByName("")).thenReturn(null);
+        occupied.updateEntity();
+        assertFalse(occupied.occupied);
+        assertEquals(0, getPowReceived(occupied));
+
+        TileEntityShellStorage syncing = createIdleTile(4, 64, 4);
+        syncing.syncing = true;
+        syncing.hasPower = false;
+        setPowReceived(syncing, 5);
+        syncing.updateEntity();
+        assertEquals(0, getPowReceived(syncing));
+
+        TileEntityShellStorage vacating = createIdleTile(4, 64, 4);
+        vacating.vacating = true;
+        vacating.hasPower = false;
+        setPowReceived(vacating, 5);
+        vacating.updateEntity();
+        assertEquals(0, getPowReceived(vacating));
+
+        TileEntityShellStorage tagged = createIdleTile(4, 64, 4);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("Inventory", "kept");
+        tagged.setPlayerNBT(tag);
+        tagged.hasPower = false;
+        setPowReceived(tagged, 5);
+        tagged.updateEntity();
+        assertEquals(0, getPowReceived(tagged));
+    }
+
+    @Test
+    public void updateOnClientDoesNotClearTheOccupant() {
+        this.world.isRemote = true;
+        try {
+            TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+            tile.occupied = true;
+            tile.hasPower = false;
+            tile.setPlayerName(PLAYER_NAME);
+
+            tile.updateEntity();
+
+            assertTrue(tile.occupied);
+            assertEquals(PLAYER_NAME, tile.getPlayerName());
+            verify(this.world, never()).getPlayerEntityByName(any());
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void occupationCountdownHandlesZeroRunningAndClientOrTopVacating() {
+        TileEntityShellStorage zero = createIdleTile(4, 64, 4);
+        zero.syncing = true;
+        zero.hasPower = false;
+        zero.updateEntity();
+        assertEquals(0, zero.occupationTime);
+
+        TileEntityShellStorage counting = createIdleTile(4, 64, 4);
+        counting.syncing = true;
+        counting.occupationTime = 5;
+        counting.hasPower = false;
+        counting.updateEntity();
+        assertEquals(4, counting.occupationTime);
+
+        this.world.isRemote = true;
+        try {
+            TileEntityShellStorage client = createIdleTile(4, 64, 4);
+            client.syncing = true;
+            client.vacating = true;
+            client.occupationTime = 1;
+            client.setPlayerName(PLAYER_NAME);
+            client.updateEntity();
+            assertFalse(client.vacating);
+            assertFalse(client.syncing);
+            assertFalse(client.occupied);
+            assertEquals("", client.getPlayerName());
+        } finally {
+            this.world.isRemote = false;
+        }
+
+        TileEntityShellStorage top = createTile(4, 65, 4);
+        top.top = true;
+        top.syncing = true;
+        top.vacating = true;
+        top.occupationTime = 1;
+        top.setPlayerName(PLAYER_NAME);
+        top.updateEntity();
+        assertFalse(top.vacating);
+        assertFalse(top.syncing);
+        assertFalse(top.occupied);
+        this.shellHandler.verify(() -> ShellHandler.removeShell(any(), any()), never());
+    }
+
+    @Test
+    public void occupationCompletionUsesEveryGateBeforeRegistering() {
+        this.world.isRemote = true;
+        try {
+            TileEntityShellStorage client = createIdleTile(4, 64, 4);
+            client.syncing = true;
+            client.occupationTime = 1;
+            client.occupied = true;
+            client.hasPower = true;
+            client.setPlayerName(PLAYER_NAME);
+            client.updateEntity();
+        } finally {
+            this.world.isRemote = false;
+        }
+
+        when(this.world.isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt())).thenReturn(true);
+
+        TileEntityShellStorage unoccupied = createIdleTile(4, 64, 4);
+        unoccupied.syncing = true;
+        unoccupied.occupationTime = 1;
+        unoccupied.occupied = false;
+        unoccupied.hasPower = true;
+        unoccupied.setPlayerName(PLAYER_NAME);
+        unoccupied.updateEntity();
+
+        TileEntityShellStorage unnamed = createIdleTile(4, 64, 4);
+        unnamed.syncing = true;
+        unnamed.occupationTime = 1;
+        unnamed.occupied = true;
+        unnamed.hasPower = true;
+        unnamed.setPlayerName("");
+        unnamed.updateEntity();
+
+        TileEntityShellStorage top = createTile(4, 65, 4);
+        top.top = true;
+        top.syncing = true;
+        top.occupationTime = 1;
+        top.occupied = true;
+        top.hasPower = true;
+        top.setPlayerName(PLAYER_NAME);
+        top.updateEntity();
+
+        TileEntityShellStorage registered = createIdleTile(4, 64, 4);
+        registered.syncing = true;
+        registered.occupationTime = 1;
+        registered.occupied = true;
+        registered.hasPower = true;
+        registered.setPlayerName(PLAYER_NAME);
+        this.shellHandler.when(() -> ShellHandler.isShellAlreadyRegistered(registered))
+            .thenReturn(true);
+        registered.updateEntity();
+
+        this.shellHandler.verify(() -> ShellHandler.addShell(any(), any(), anyBoolean()), never());
+    }
+
+    @Test
+    public void inventoriedShellRegistersThroughTheElseIfWhenPowered() {
+        TileEntityShellStorage tile = createIdleTile(4, 64, 4);
+        tile.hasPower = true;
+        tile.setPlayerName(PLAYER_NAME);
+        NBTTagCompound tag = new NBTTagCompound();
+        tag.setString("Inventory", "kept");
+        tile.setPlayerNBT(tag);
+        setPowReceived(tile, 1000);
+        when(this.world.isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt())).thenReturn(true);
+
+        tile.updateEntity();
+
+        assertTrue(tile.hasPower);
+        this.shellHandler.verify(() -> ShellHandler.addShell(PLAYER_NAME, tile, true));
+    }
+
+    @Test
+    public void inventoriedShellElseIfStopsAtEachFalseGate() {
+        TileEntityShellStorage unpowered = createIdleTile(4, 64, 4);
+        unpowered.hasPower = false;
+        unpowered.setPlayerName(PLAYER_NAME);
+        unpowered.setPlayerNBT(new NBTTagCompound());
+        unpowered.getPlayerNBT()
+            .setString("Inventory", "kept");
+        unpowered.updateEntity();
+
+        when(this.world.isBlockIndirectlyGettingPowered(anyInt(), anyInt(), anyInt())).thenReturn(true);
+
+        TileEntityShellStorage unnamed = createIdleTile(4, 64, 4);
+        unnamed.hasPower = true;
+        unnamed.setPlayerName("");
+        unnamed.setPlayerNBT(new NBTTagCompound());
+        unnamed.getPlayerNBT()
+            .setString("Inventory", "kept");
+        unnamed.updateEntity();
+
+        TileEntityShellStorage registered = createIdleTile(4, 64, 4);
+        registered.hasPower = true;
+        registered.setPlayerName(PLAYER_NAME);
+        registered.setPlayerNBT(new NBTTagCompound());
+        registered.getPlayerNBT()
+            .setString("Inventory", "kept");
+        this.shellHandler.when(() -> ShellHandler.isShellAlreadyRegistered(registered))
+            .thenReturn(true);
+        registered.updateEntity();
+
+        this.shellHandler.verify(() -> ShellHandler.addShell(any(), any(), anyBoolean()), never());
+    }
+
+    @Test
+    public void topHalfWithoutPairUsesItsOwnRedstoneSignal() {
+        TileEntityShellStorage tile = createTile(5, 65, 5);
+        tile.top = true;
+        tile.pair = null;
+        tile.hasPower = true;
+        when(this.world.isBlockIndirectlyGettingPowered(5, 65, 5)).thenReturn(false);
+        when(this.world.isBlockIndirectlyGettingPowered(5, 66, 5)).thenReturn(true);
+
+        assertTrue(tile.isPowered());
+    }
+
+    @Test
+    public void storageActivationRejectsFakePlayersAndPreservesMultipleNameTags() {
+        this.world.isRemote = true;
+        try {
+            TileEntityShellStorage tile = createTile(4, 64, 4);
+            assertFalse(tile.onActivated(this.world, 4, 64, 4, mock(FakePlayer.class), 1, 0.5F, 0.5F, 0.5F));
+
+            EntityPlayer player = mock(EntityPlayer.class);
+            player.capabilities = new PlayerCapabilities();
+            player.capabilities.isCreativeMode = false;
+            ItemStack tag = new ItemStack(new ItemNameTag());
+            tag.setStackDisplayName("Home");
+            tag.stackSize = 2;
+            when(player.getCurrentEquippedItem()).thenReturn(tag);
+
+            assertTrue(tile.onActivated(this.world, 4, 64, 4, player, 1, 0.5F, 0.5F, 0.5F));
+            assertEquals("Home", tile.getName());
+            assertEquals(1, tag.stackSize);
+            verify(player, never()).setCurrentItemOrArmor(anyInt(), any());
+        } finally {
+            this.world.isRemote = false;
+        }
     }
 
     /**
