@@ -160,12 +160,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.97")
+                minimum = BigDecimal("0.98")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.90")
+                minimum = BigDecimal("0.93")
             }
         }
         rule {
@@ -182,7 +182,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.97")
+                minimum = BigDecimal("0.98")
             }
         }
         rule {
@@ -199,7 +199,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.96")
+                minimum = BigDecimal("0.97")
             }
         }
         rule {
@@ -216,7 +216,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.93")
+                minimum = BigDecimal("0.97")
             }
         }
         rule {
@@ -267,7 +267,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.93")
+                minimum = BigDecimal("0.97")
             }
         }
         rule {
@@ -297,12 +297,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.88")
+                minimum = BigDecimal("0.90")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.85")
+                minimum = BigDecimal("0.86")
             }
         }
     }

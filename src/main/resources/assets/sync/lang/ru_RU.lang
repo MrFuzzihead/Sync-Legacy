@@ -70,3 +70,6 @@ sync.config.prop.treadmillBlacklist.name=Чёрный список сущнос�
 sync.config.prop.treadmillBlacklist.comment=Разделённый запятыми список полных имён классов сущностей, которые не могут использовать беговые дорожки.\nПодклассы указанного класса также исключаются.\nПример: net.minecraft.entity.passive.EntityPig
 sync.config.prop.keepInventoryOnSync.name=Сохранять инвентарь при синхронизации
 sync.config.prop.keepInventoryOnSync.comment=Сохранять инвентарь, который несёт игрок, при синхронизации вместо восстановления сохранённого инвентаря оболочки.
+chat.sync.radial.empty=Нет доступных оболочек.
+chat.sync.targetUnavailable=Целевая оболочка недоступна.
+chat.sync.targetChunkUnloaded=Внимание: Целевой чанк не загружен. Загрузка выполняется сейчас.

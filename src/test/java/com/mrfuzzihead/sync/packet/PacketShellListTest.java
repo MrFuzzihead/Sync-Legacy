@@ -173,6 +173,29 @@ public class PacketShellListTest extends PacketTestSupport {
     }
 
     @Test
+    public void writeToWithNullShellsWritesAnEmptyRoster() {
+        ByteBuf buffer = Unpooled.buffer();
+        new PacketShellList().writeTo(buffer, Side.CLIENT);
+
+        assertEquals(4, buffer.readableBytes());
+        PacketShellList decoded = new PacketShellList();
+        decoded.readFrom(buffer, Side.CLIENT);
+        assertTrue(decoded.states.isEmpty());
+        assertEquals(0, buffer.readableBytes());
+    }
+
+    @Test
+    public void handleClientWithNullStatesClearsTheRosterAndReturns() {
+        tickHandlerClient.shells.add(new ShellState(1, 2, 3, 0));
+        PacketShellList packet = new PacketShellList();
+        packet.states = null;
+
+        packet.handleClient();
+
+        assertTrue(tickHandlerClient.shells.isEmpty());
+    }
+
+    @Test
     public void handleClientReplacesRosterAndAppliesStorageEquipment() {
         WorldClient world = mock(WorldClient.class);
         EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);

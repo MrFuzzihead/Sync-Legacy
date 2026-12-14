@@ -1076,6 +1076,7 @@ public class TileEntityTreadmillTest {
         this.world.isRemote = true;
         this.world.rand = new FixedFloatRandom(0.9F);
         when(this.world.getWorldTime()).thenReturn(1L);
+        when(this.world.getTotalWorldTime()).thenReturn(2L);
         TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
         treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
         treadmill.latchedEntId = 7;
@@ -1325,6 +1326,38 @@ public class TileEntityTreadmillTest {
         treadmill.spawnParticles();
 
         assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void clientParticlesAreRolledOnlyOnEverySecondTick() {
+        this.world.isRemote = true;
+        this.world.rand = new FixedFloatRandom(0.0F);
+        when(this.world.getWorldTime()).thenReturn(1L);
+        CountingTreadmill treadmill = new CountingTreadmill();
+        treadmill.setWorldObj(this.world);
+        treadmill.xCoord = 10;
+        treadmill.yCoord = 64;
+        treadmill.zCoord = 10;
+        treadmill.face = 0;
+        treadmill.latchedEnt = createPig(10.5, 64.175, 11.0);
+
+        when(this.world.getTotalWorldTime()).thenReturn(1L);
+        treadmill.updateEntity();
+        assertEquals(0, treadmill.particleCalls);
+
+        when(this.world.getTotalWorldTime()).thenReturn(2L);
+        treadmill.updateEntity();
+        assertEquals(1, treadmill.particleCalls);
+    }
+
+    private static final class CountingTreadmill extends TileEntityTreadmill {
+
+        private int particleCalls;
+
+        @Override
+        public void spawnParticles() {
+            this.particleCalls++;
+        }
     }
 
     @Test

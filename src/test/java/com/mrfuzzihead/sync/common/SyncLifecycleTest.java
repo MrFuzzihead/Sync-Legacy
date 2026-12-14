@@ -61,6 +61,7 @@ import cpw.mods.fml.common.event.FMLInterModComms;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCEvent;
 import cpw.mods.fml.common.event.FMLInterModComms.IMCMessage;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.event.FMLServerStartedEvent;
 import cpw.mods.fml.common.event.FMLServerStartingEvent;
 import cpw.mods.fml.common.eventhandler.EventBus;
 import cpw.mods.fml.relauncher.Side;
@@ -87,6 +88,7 @@ public class SyncLifecycleTest {
     private Logger originalLogger;
     private CommonProxy originalProxy;
     private Item originalItemBlockPlacer;
+    private Item originalItemSyncCore;
     private HashMap<Class<? extends net.minecraft.entity.EntityLiving>, Integer> originalTreadmillMap;
     private boolean originalHasMorphMod;
     private boolean originalHasCoFHCore;
@@ -97,6 +99,7 @@ public class SyncLifecycleTest {
         originalLogger = Sync.logger;
         originalProxy = Sync.proxy;
         originalItemBlockPlacer = Sync.itemBlockPlacer;
+        originalItemSyncCore = Sync.itemSyncCore;
         originalTreadmillMap = new HashMap<>(Sync.treadmillEntityHashMap);
         originalHasMorphMod = Sync.hasMorphMod;
         originalHasCoFHCore = Sync.hasCoFHCore;
@@ -125,6 +128,7 @@ public class SyncLifecycleTest {
         Sync.logger = originalLogger;
         Sync.proxy = originalProxy;
         Sync.itemBlockPlacer = originalItemBlockPlacer;
+        Sync.itemSyncCore = originalItemSyncCore;
         Sync.treadmillEntityHashMap.clear();
         Sync.treadmillEntityHashMap.putAll(originalTreadmillMap);
         Sync.hasMorphMod = originalHasMorphMod;
@@ -201,6 +205,21 @@ public class SyncLifecycleTest {
             .resetSession();
         order.verify(config)
             .updateSession(eq("hardMode"), any());
+    }
+
+    @Test
+    public void serverStartedAppliesHardModeAndRequestsARemap() {
+        when(config.getSessionInt("hardcoreMode")).thenReturn(1);
+        try (MockedStatic<Sync> sync = Mockito.mockStatic(Sync.class, Mockito.CALLS_REAL_METHODS)) {
+            sync.when(Sync::mapHardmodeRecipe)
+                .thenAnswer(invocation -> null);
+
+            new Sync().serverStarted(mock(FMLServerStartedEvent.class));
+
+            verify(config).resetSession();
+            verify(config).updateSession(eq("hardMode"), any());
+            sync.verify(Sync::mapHardmodeRecipe);
+        }
     }
 
     // ------------------------------------------------------------------ serverStopped

@@ -70,3 +70,6 @@ sync.config.prop.treadmillBlacklist.name=Lista negra de entidades para la cinta 
 sync.config.prop.treadmillBlacklist.comment=Lista separada por comas de nombres de clase completamente calificados de entidades que no pueden usar cintas de correr.\nLas subclases de una clase listada también se excluyen.\nEjemplo: net.minecraft.entity.passive.EntityPig
 sync.config.prop.keepInventoryOnSync.name=Conservar inventario al sincronizar
 sync.config.prop.keepInventoryOnSync.comment=Conservar el inventario que lleva el jugador al sincronizar en lugar de restaurar el inventario almacenado del cascarón.
+chat.sync.radial.empty=No hay cascarones disponibles.
+chat.sync.targetUnavailable=El cascarón de destino no está disponible.
+chat.sync.targetChunkUnloaded=Advertencia: El chunk de destino no está cargado. Se cargará ahora.

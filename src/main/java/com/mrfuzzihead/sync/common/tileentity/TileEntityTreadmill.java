@@ -44,6 +44,12 @@ public class TileEntityTreadmill extends EnergyHandlerBase implements IEnergyHan
      */
     private static final int IDLE_SCAN_INTERVAL = 4;
 
+    /**
+     * Client particle rolls run only on every this many client ticks (even total world ticks), halving particle
+     * spawns while keeping the same probability per rolled tick.
+     */
+    private static final int PARTICLE_ROLL_INTERVAL = 2;
+
     private int idleScanCooldown;
 
     public TileEntityTreadmill pair = null;
@@ -261,8 +267,10 @@ public class TileEntityTreadmill extends EnergyHandlerBase implements IEnergyHan
                     this.timeRunning = 12000;
                 }
 
-                if (0.3F + MathHelper.clamp_float(this.timeRunning / 12000.0F, 0.0F, 1.0F) * 0.7F
-                    > this.worldObj.rand.nextFloat()) {
+                // Deterministic cadence: roll the particle chance only on even total world ticks.
+                if ((this.worldObj.getTotalWorldTime() & (PARTICLE_ROLL_INTERVAL - 1L)) == 0L
+                    && 0.3F + MathHelper.clamp_float(this.timeRunning / 12000.0F, 0.0F, 1.0F) * 0.7F
+                        > this.worldObj.rand.nextFloat()) {
                     this.spawnParticles();
                 }
             }

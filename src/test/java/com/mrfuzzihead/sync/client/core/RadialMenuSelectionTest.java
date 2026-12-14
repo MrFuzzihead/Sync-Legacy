@@ -186,6 +186,59 @@ public class RadialMenuSelectionTest {
         assertSame(shell, visibleShells.get(0));
     }
 
+    // ------------------------------------------------------------------ displayName
+
+    @Test
+    public void displayNameReturnsPlainNameForNonHomeShell() {
+        ShellState state = visible(3, 64, -2, 0);
+        state.name = "Base";
+
+        assertEquals("Base", RadialMenuSelection.displayName(state));
+    }
+
+    @Test
+    public void displayNameMarksHomeShells() {
+        ShellState state = visible(3, 64, -2, 0);
+        state.name = "Base";
+        state.isHome = true;
+
+        assertEquals(RadialMenuSelection.HOME_PREFIX + "Base", RadialMenuSelection.displayName(state));
+        assertTrue(
+            RadialMenuSelection.displayName(state)
+                .startsWith("[Home]"));
+    }
+
+    @Test
+    public void displayNameFallsBackToCoordinatesForBlankNames() {
+        ShellState state = visible(3, 64, -2, 0);
+        state.name = "   ";
+
+        assertEquals("3, 64, -2", RadialMenuSelection.displayName(state));
+
+        state.isHome = true;
+        assertEquals(RadialMenuSelection.HOME_PREFIX + "3, 64, -2", RadialMenuSelection.displayName(state));
+    }
+
+    @Test
+    public void displayNamePreservesColoredNames() {
+        ShellState state = visible(3, 64, -2, 0);
+        state.name = "\u00a7cRed Base";
+
+        assertEquals("\u00a7cRed Base", RadialMenuSelection.displayName(state));
+
+        state.isHome = true;
+        assertEquals(RadialMenuSelection.HOME_PREFIX + "\u00a7cRed Base", RadialMenuSelection.displayName(state));
+    }
+
+    @Test
+    public void displayNameIsSafeForNullStatesAndNames() {
+        assertEquals("", RadialMenuSelection.displayName(null));
+
+        ShellState state = visible(3, 64, -2, 0);
+        state.name = null;
+        assertEquals("3, 64, -2", RadialMenuSelection.displayName(state));
+    }
+
     // ------------------------------------------------------------------ geometry
 
     @Test

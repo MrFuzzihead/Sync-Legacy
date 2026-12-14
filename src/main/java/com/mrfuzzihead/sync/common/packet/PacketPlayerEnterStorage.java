@@ -3,6 +3,7 @@ package com.mrfuzzihead.sync.common.packet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 
 import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
@@ -54,6 +55,10 @@ public class PacketPlayerEnterStorage extends AbstractPacket {
                 ss.zCoord + 0.5,
                 TileEntityDualVertical.facingYaw(ss.face),
                 0.0F);
+            if (Sync.proxy.tickHandlerClient.shells.isEmpty()) {
+                mc.thePlayer.addChatMessage(new ChatComponentTranslation("chat.sync.radial.empty", new Object[0]));
+                return;
+            }
             Sync.proxy.tickHandlerClient.lockedStorage = ss;
             Sync.proxy.tickHandlerClient.lockTime = 5;
             Sync.proxy.tickHandlerClient.radialShow = true;

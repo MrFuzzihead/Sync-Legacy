@@ -170,6 +170,22 @@ public class PacketUpdatePlayerOnZoomFinishTest extends PacketTestSupport {
     }
 
     @Test
+    public void originWithoutAWorldDoesNotMoveThePlayer() {
+        EntityPlayerMP player = mockPlayer();
+        TileEntityDualVertical origin = mockOrigin(null, 10, 64, 20, 2);
+        TileEntityDualVertical target = mock(TileEntityDualVertical.class);
+        target.resyncOrigin = origin;
+        ShellHandler.syncInProgress.put(PLAYER_NAME, target);
+
+        packet(9999.0D, 9999.0D, 9999.0D, 12.0F, 34.0F).execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        verify(player, never()).setLocationAndAngles(anyDouble(), anyDouble(), anyDouble(), anyFloat(), anyFloat());
+        verify(configurationManager).syncPlayerInventory(player);
+        shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true));
+    }
+
+    @Test
     public void originFromAnotherWorldStillUsesTheOriginCoordinates() {
         EntityPlayerMP player = mockPlayer();
         TileEntityDualVertical origin = mockOrigin(mockWorld(-1, "Nether"), 3, 40, 7, 3);

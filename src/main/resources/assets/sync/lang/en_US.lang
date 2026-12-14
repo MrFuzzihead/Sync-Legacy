@@ -69,3 +69,6 @@ sync.config.prop.keepInventoryOnSync.comment=Keep the inventory the player is ca
 sync.config.prop.hardcoreMode.comment=Enable hardcore mode recipes?\n0 = No\n1 = Yes\n2 = Yes, but only on actual Hardcore mode.
 sync.config.prop.ratioRF.comment=Redstone Flux : Piggawatt ratio.\n1RF = <config>PG\nDefault is 1 RF creates 2 PG
 sync.config.prop.showAllShellInfoInGui.comment=Show info of all shells in the GUI?\n0 = No\n1 = Just the name will do\n2 = Yes, in all full blown glory!
+chat.sync.radial.empty=No shells available.
+chat.sync.targetUnavailable=The target shell is unavailable.
+chat.sync.targetChunkUnloaded=Warning: The target chunk is not loaded. Loading it now.

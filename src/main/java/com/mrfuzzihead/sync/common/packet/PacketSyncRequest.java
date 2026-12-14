@@ -4,7 +4,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.WorldServer;
+import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -78,10 +80,18 @@ public class PacketSyncRequest extends AbstractPacket {
         boolean valid = false;
         WorldServer worldOri = DimensionManager.getWorld(this.dimID);
         WorldServer world = DimensionManager.getWorld(this.shellDimID);
-        if (worldOri != null && world != null) {
+        if (world == null) {
+            sendChatWarning(player, "chat.sync.targetUnavailable");
+        } else if (worldOri != null) {
+            boolean chunkLoaded = isChunkLoaded(world, this.shellPosX >> 4, this.shellPosZ >> 4);
             TileEntity oriTe = worldOri.getTileEntity(this.xCoord, this.yCoord, this.zCoord);
             TileEntity te = world.getTileEntity(this.shellPosX, this.shellPosY, this.shellPosZ);
-            if (oriTe instanceof TileEntityDualVertical && te instanceof TileEntityDualVertical) {
+            if (!(te instanceof TileEntityDualVertical)) {
+                sendChatWarning(player, "chat.sync.targetUnavailable");
+            } else if (oriTe instanceof TileEntityDualVertical) {
+                if (!chunkLoaded) {
+                    sendChatWarning(player, "chat.sync.targetChunkUnloaded");
+                }
                 if (!(player instanceof EntityPlayerMP)) {
                     refreshShellList(player);
                     return;
@@ -211,6 +221,17 @@ public class PacketSyncRequest extends AbstractPacket {
 
     private static void refreshShellList(EntityPlayer player) {
         ShellHandler.updatePlayerOfShells(player, null, true);
+    }
+
+    private static boolean isChunkLoaded(WorldServer world, int chunkX, int chunkZ) {
+        IChunkProvider provider = world.getChunkProvider();
+        return provider == null || provider.chunkExists(chunkX, chunkZ);
+    }
+
+    private static void sendChatWarning(EntityPlayer player, String key) {
+        if (player instanceof EntityPlayerMP) {
+            ((EntityPlayerMP) player).addChatMessage(new ChatComponentTranslation(key, new Object[0]));
+        }
     }
 
     /**

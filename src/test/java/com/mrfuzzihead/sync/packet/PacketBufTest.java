@@ -38,6 +38,7 @@ public class PacketBufTest {
         assertEquals(-30, pos.z);
         assertEquals(12, buffer.readerIndex());
         assertEquals(0, buffer.readableBytes());
+        assertEquals("Pos[10, 64, -30]", pos.toString());
     }
 
     @Test

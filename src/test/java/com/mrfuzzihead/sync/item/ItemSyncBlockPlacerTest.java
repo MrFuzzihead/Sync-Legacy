@@ -15,6 +15,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -341,6 +343,43 @@ public class ItemSyncBlockPlacerTest {
         assertFalse(result);
         verify(replaceable).isReplaceable(localWorld, 10, 64, 10);
         verify(player).canPlayerEdit(10, 64, 10, 3, stack);
+    }
+
+    @Test
+    public void onItemUseLeavesTheFaceAloneForVineTallGrassAndDeadBush() throws Exception {
+        String[] blockFields = { "vine", "tallgrass", "deadbush" };
+        for (String blockField : blockFields) {
+            World localWorld = mock(World.class);
+            Block special;
+            if ("tallgrass".equals(blockField)) {
+                special = mock(net.minecraft.block.BlockTallGrass.class);
+            } else if ("deadbush".equals(blockField)) {
+                special = mock(net.minecraft.block.BlockDeadBush.class);
+            } else {
+                special = mock(Block.class);
+            }
+            Field field = Blocks.class.getField(blockField);
+            field.setAccessible(true);
+            Field modifiers = Field.class.getDeclaredField("modifiers");
+            modifiers.setAccessible(true);
+            modifiers.setInt(field, field.getModifiers() & ~Modifier.FINAL);
+            Block previous = (Block) field.get(null);
+            field.set(null, special);
+            try {
+                when(localWorld.getBlock(10, 64, 10)).thenReturn(special);
+                ItemStack stack = new ItemStack(this.item, 1, 0);
+                EntityPlayer player = createPlayer(0.0F);
+                when(player.canPlayerEdit(anyInt(), anyInt(), anyInt(), anyInt(), any(ItemStack.class)))
+                    .thenReturn(false);
+
+                boolean result = this.item.onItemUse(stack, player, localWorld, 10, 64, 10, 3, 0.5F, 0.5F, 0.5F);
+
+                assertFalse(result);
+                verify(player).canPlayerEdit(10, 64, 10, 3, stack);
+            } finally {
+                field.set(null, previous);
+            }
+        }
     }
 
     @Test

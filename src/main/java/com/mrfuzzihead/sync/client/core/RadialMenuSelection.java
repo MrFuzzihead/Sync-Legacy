@@ -19,7 +19,28 @@ public final class RadialMenuSelection {
     /** Sentinel returned by {@link #radialAngle(double, double)} while the stick is inside the dead zone. */
     public static final double DEAD_ZONE_ANGLE = -720.0;
 
+    /** Prefix drawn before the label of a home shell in the radial list. */
+    public static final String HOME_PREFIX = "[Home] ";
+
     private RadialMenuSelection() {}
+
+    /**
+     * Returns the label drawn next to a radial entry. Home shells get a visible marker, blank names fall back to the
+     * shell coordinates, and colored names are kept intact.
+     */
+    public static String displayName(ShellState state) {
+        if (state == null) {
+            return "";
+        }
+
+        String name = state.name == null ? "" : state.name;
+        if (name.trim()
+            .isEmpty()) {
+            name = state.xCoord + ", " + state.yCoord + ", " + state.zCoord;
+        }
+
+        return state.isHome ? HOME_PREFIX + name : name;
+    }
 
     /**
      * Returns a new list holding the shells the player may select from, applying the dimension policy and hiding the

@@ -2,6 +2,7 @@ package com.mrfuzzihead.sync.shell;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -74,6 +75,11 @@ public class ShellHandlerTest {
 
         Sync.logger = originalLogger;
         Sync.channels = originalChannels;
+    }
+
+    @Test
+    public void handlerCanBeInstantiated() {
+        assertNotNull(new ShellHandler());
     }
 
     @Test
@@ -553,6 +559,61 @@ public class ShellHandlerTest {
         World world = mock(World.class);
         world.mapStorage = null;
         assertFalse(ShellHandler.loadRegistry(world));
+    }
+
+    @Test
+    public void removeStoredReportsWhetherARecordWasRemoved() {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+        ShellRegistryData.Record record = new ShellRegistryData.Record("Alice", "Home", "storage", 0, 4, 60, 8, false);
+        data.add(record);
+
+        assertTrue(ShellHandler.removeStored(record));
+        assertFalse(ShellHandler.removeStored(record));
+        assertEquals(0, data.size());
+    }
+
+    @Test
+    public void addShellSkipsRecordingWhenWorldProviderOrNameIsMissing() throws Exception {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+
+        TileEntityDualVertical noWorld = mock(TileEntityDualVertical.class);
+        when(noWorld.getWorldObj()).thenReturn(null);
+        ShellHandler.addShell(PLAYER_NAME, noWorld, false);
+
+        TileEntityDualVertical noProvider = newShell(1, 60, 1);
+        ShellHandler.addShell(PLAYER_NAME, noProvider, false);
+
+        TileEntityDualVertical nullName = newShell(2, 60, 2);
+        setDimension(nullName.getWorldObj(), 0);
+        when(nullName.getPlayerName()).thenReturn(null);
+        ShellHandler.addShell(PLAYER_NAME, nullName, false);
+
+        TileEntityDualVertical emptyName = newShell(3, 60, 3);
+        setDimension(emptyName.getWorldObj(), 0);
+        when(emptyName.getPlayerName()).thenReturn("");
+        ShellHandler.addShell(PLAYER_NAME, emptyName, false);
+
+        assertEquals(0, data.size());
+    }
+
+    @Test
+    public void removeShellSkipsForgettingWhenWorldOrProviderIsMissing() throws Exception {
+        ShellRegistryData data = new ShellRegistryData();
+        ShellHandler.setRegistryData(data);
+
+        TileEntityDualVertical noWorld = mock(TileEntityDualVertical.class);
+        when(noWorld.getWorldObj()).thenReturn(null);
+
+        TileEntityDualVertical noProvider = newShell(1, 60, 1);
+
+        try (MockedStatic<ChunkLoadHandler> chunkLoader = mockStatic(ChunkLoadHandler.class)) {
+            ShellHandler.removeShell(PLAYER_NAME, noWorld);
+            ShellHandler.removeShell(PLAYER_NAME, noProvider);
+        }
+
+        assertEquals(0, data.size());
     }
 
     @Test

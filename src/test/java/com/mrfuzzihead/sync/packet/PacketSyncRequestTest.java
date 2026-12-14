@@ -22,8 +22,10 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.server.management.ItemInWorldManager;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSettings.GameType;
+import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.MinecraftForge;
 
@@ -65,6 +67,7 @@ public class PacketSyncRequestTest extends PacketTestSupport {
 
     private WorldServer originWorld;
     private WorldServer shellWorld;
+    private IChunkProvider shellChunkProvider;
 
     private EventBus eventBus;
     private EventBus originalEventBus;
@@ -96,6 +99,9 @@ public class PacketSyncRequestTest extends PacketTestSupport {
 
         originWorld = mock(WorldServer.class);
         shellWorld = mock(WorldServer.class);
+        shellChunkProvider = mock(IChunkProvider.class);
+        when(shellWorld.getChunkProvider()).thenReturn(shellChunkProvider);
+        when(shellChunkProvider.chunkExists(Mockito.anyInt(), Mockito.anyInt())).thenReturn(true);
         dimensionManager.when(() -> DimensionManager.getWorld(0))
             .thenReturn(originWorld);
         dimensionManager.when(() -> DimensionManager.getWorld(1))
@@ -172,6 +178,65 @@ public class PacketSyncRequestTest extends PacketTestSupport {
         verifyShellRefresh(player);
         assertTrue(sentToPlayer.isEmpty());
         assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void aMissingTargetWorldWarnsThePlayer() {
+        EntityPlayerMP player = mockPlayer();
+        dimensionManager.when(() -> DimensionManager.getWorld(1))
+            .thenReturn(null);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        assertEquals("chat.sync.targetUnavailable", singleChatMessage(player));
+        verifyShellRefresh(player);
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void aMissingTargetShellWarnsThePlayer() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        when(originWorld.getTileEntity(1, 2, 3)).thenReturn(origin);
+        when(shellWorld.getTileEntity(4, 5, 6)).thenReturn(null);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        assertEquals("chat.sync.targetUnavailable", singleChatMessage(player));
+        verifyShellRefresh(player);
+        assertTrue(sentToPlayer.isEmpty());
+        assertTrue(sentToAll.isEmpty());
+        assertFalse(origin.occupied);
+        assertFalse(origin.syncing);
+        assertTrue(ShellHandler.syncInProgress.isEmpty());
+    }
+
+    @Test
+    public void anUnloadedTargetChunkWarnsButStillSyncs() {
+        EntityPlayerMP player = mockPlayer();
+        allowCrossDimensional(2);
+        TileEntityShellStorage origin = mockOriginShell(PLAYER_NAME);
+        TileEntityDualVertical target = mockTargetShell(PLAYER_NAME);
+        wireTiles(origin, target);
+        when(shellChunkProvider.chunkExists(4 >> 4, 6 >> 4)).thenReturn(false);
+
+        request().execute(Side.SERVER, player);
+        ServerTaskQueue.drain();
+
+        assertEquals("chat.sync.targetChunkUnloaded", singleChatMessage(player));
+        assertTrue(origin.occupied);
+        assertTrue(origin.syncing);
+        assertEquals(40, origin.occupationTime);
+        assertEquals(TileEntityDualVertical.RESYNC_START, target.resyncPlayer);
+        assertSame(origin, target.resyncOrigin);
+        assertSame(target, ShellHandler.syncInProgress.get(PLAYER_NAME));
+        assertEquals(1, sentToPlayer.size());
+        assertEquals(1, sentToAll.size());
     }
 
     @Test
@@ -824,6 +889,13 @@ public class PacketSyncRequestTest extends PacketTestSupport {
 
     private void verifyShellRefresh(EntityPlayerMP player) {
         shellHandler.verify(() -> ShellHandler.updatePlayerOfShells(player, null, true));
+    }
+
+    private static String singleChatMessage(EntityPlayerMP player) {
+        ArgumentCaptor<ChatComponentTranslation> message = ArgumentCaptor.forClass(ChatComponentTranslation.class);
+        verify(player).addChatMessage(message.capture());
+        return message.getValue()
+            .getKey();
     }
 
     /**

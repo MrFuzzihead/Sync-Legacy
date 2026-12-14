@@ -1720,6 +1720,31 @@ public class EventHandlerTest {
     }
 
     @Test
+    public void treadmillInteractionClearsTheLatchForAnUnknownFacing() {
+        EntityPig pig = mock(EntityPig.class);
+        pig.worldObj = world;
+        pig.posX = 1.0D;
+        pig.posY = 2.0D;
+        pig.posZ = 3.0D;
+        Sync.treadmillEntityHashMap.put(pig.getClass(), 2);
+
+        TileEntityTreadmill treadmill = mock(TileEntityTreadmill.class);
+        treadmill.latchedEnt = pig;
+        treadmill.face = 7;
+        treadmill.back = false;
+        when(treadmill.getWorldObj()).thenReturn(world);
+        when(world.getTileEntity(1, 2, 3)).thenReturn(treadmill);
+
+        EntityInteractEvent event = interactEvent(pig);
+        handler.onEntityInteract(event);
+
+        assertEquals(0.0D, pig.motionX, 0.0D);
+        assertEquals(0.0D, pig.motionZ, 0.0D);
+        assertNull(treadmill.latchedEnt);
+        verify(event).setCanceled(true);
+    }
+
+    @Test
     public void treadmillInteractionIgnoresABackUnitWithoutAPair() {
         EntityPig pig = mock(EntityPig.class);
         pig.worldObj = world;

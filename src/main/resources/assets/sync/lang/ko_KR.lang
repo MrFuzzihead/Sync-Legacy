@@ -70,3 +70,6 @@ sync.config.prop.treadmillBlacklist.name=트레이드밀 엔티티 블랙리스�
 sync.config.prop.treadmillBlacklist.comment=트레이드밀을 사용할 수 없는 정규화된 엔티티 클래스 이름의 쉼표로 구분된 목록입니다.\n목록에 있는 클래스의 하위 클래스도 제외됩니다.\n예: net.minecraft.entity.passive.EntityPig
 sync.config.prop.keepInventoryOnSync.name=동기화 시 인벤토리 유지
 sync.config.prop.keepInventoryOnSync.comment=동기화 시 클론의 저장된 인벤토리를 복원하는 대신 플레이어가 가지고 있는 인벤토리를 유지합니다.
+chat.sync.radial.empty=사용 가능한 클론이 없습니다.
+chat.sync.targetUnavailable=대상 클론을 사용할 수 없습니다.
+chat.sync.targetChunkUnloaded=경고: 대상 청크가 로드되지 않았습니다. 지금 로드합니다.

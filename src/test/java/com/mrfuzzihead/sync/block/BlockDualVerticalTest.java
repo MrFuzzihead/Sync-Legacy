@@ -685,6 +685,30 @@ public class BlockDualVerticalTest {
     }
 
     @Test
+    public void setBlockBoundsLeavesOccupiedStorageFullForAnotherLocalPlayer() {
+        this.world.isRemote = true;
+        TileEntityShellStorage storage = new TileEntityShellStorage();
+        storage.setWorldObj(this.world);
+        storage.setPlayerName("Bob");
+        storage.occupied = true;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(storage);
+
+        Minecraft minecraft = mock(Minecraft.class);
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        when(player.getCommandSenderName()).thenReturn("Alice");
+        minecraft.thePlayer = player;
+        try (MockedStatic<Minecraft> mcStatic = Mockito.mockStatic(Minecraft.class)) {
+            mcStatic.when(Minecraft::getMinecraft)
+                .thenReturn(minecraft);
+
+            this.block.setBlockBoundsBasedOnState(this.world, 1, 2, 3);
+            assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
     public void addCollisionBoxesForOccupiedStorageOnClientDependsOnTheLocalPlayer() {
         TileEntityShellStorage storage = new TileEntityShellStorage();
         storage.setWorldObj(this.world);

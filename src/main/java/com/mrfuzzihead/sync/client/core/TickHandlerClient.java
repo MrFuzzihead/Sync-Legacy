@@ -449,12 +449,12 @@ public class TickHandlerClient {
                     float scaleee = 0.75F;
                     GL11.glScalef(scaleee, scaleee, scaleee);
                     String prefix = selected ? EnumChatFormatting.YELLOW.toString() : "";
-                    if (!state.name.equalsIgnoreCase("")) {
-                        String string = state.name;
+                    String label = RadialMenuSelection.displayName(state);
+                    if (!label.isEmpty()) {
+                        String string = prefix + label;
                         Minecraft.getMinecraft().fontRenderer.drawStringWithShadow(
-                            prefix + string,
-                            (int) (-5.0F
-                                - Minecraft.getMinecraft().fontRenderer.getStringWidth(prefix + string) / 2 * scaleee),
+                            string,
+                            (int) (-5.0F - Minecraft.getMinecraft().fontRenderer.getStringWidth(string) / 2 * scaleee),
                             5,
                             16777215);
                     }

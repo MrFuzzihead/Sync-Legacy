@@ -20,6 +20,7 @@ import net.minecraft.client.multiplayer.WorldClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ChatComponentTranslation;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.world.WorldProvider;
 import net.minecraft.world.WorldSettings.GameType;
@@ -113,10 +114,12 @@ public class PacketClientHandlerTest extends PacketTestSupport {
         storage.zCoord = -30;
         storage.face = 1;
         when(world.getTileEntity(12, 64, -30)).thenReturn(storage);
+        tickHandlerClient.shells.add(new ShellState(20, 64, 20, 0));
 
         new PacketPlayerEnterStorage(12, 64, -30).execute(Side.CLIENT, null);
 
         verify(player).setLocationAndAngles(12.5D, 64.0D, -29.5D, -90.0F, 0.0F);
+        verify(player, never()).addChatMessage(Mockito.any(ChatComponentTranslation.class));
         assertSame(storage, tickHandlerClient.lockedStorage);
         assertEquals(5, tickHandlerClient.lockTime);
         assertTrue(tickHandlerClient.radialShow);
@@ -125,6 +128,33 @@ public class PacketClientHandlerTest extends PacketTestSupport {
         assertEquals(-15.0F, tickHandlerClient.radialPlayerPitch, 0.0F);
         assertEquals(0.0D, tickHandlerClient.radialDeltaX, 0.0D);
         assertEquals(0.0D, tickHandlerClient.radialDeltaY, 0.0D);
+    }
+
+    @Test
+    public void enterStorageWithNoShellsShowsTheEmptyMessage() {
+        WorldClient world = mockClientWorld(0, "Overworld");
+        EntityClientPlayerMP player = mock(EntityClientPlayerMP.class);
+        installMinecraft(world, player);
+
+        TileEntityShellStorage storage = new TileEntityShellStorage();
+        storage.xCoord = 12;
+        storage.yCoord = 64;
+        storage.zCoord = -30;
+        storage.face = 1;
+        when(world.getTileEntity(12, 64, -30)).thenReturn(storage);
+
+        new PacketPlayerEnterStorage(12, 64, -30).execute(Side.CLIENT, null);
+
+        ArgumentCaptor<ChatComponentTranslation> message = ArgumentCaptor.forClass(ChatComponentTranslation.class);
+        verify(player).addChatMessage(message.capture());
+        assertEquals(
+            "chat.sync.radial.empty",
+            message.getValue()
+                .getKey());
+        assertNull(tickHandlerClient.lockedStorage);
+        assertEquals(0, tickHandlerClient.lockTime);
+        assertFalse(tickHandlerClient.radialShow);
+        assertEquals(0, tickHandlerClient.radialTime);
     }
 
     @Test

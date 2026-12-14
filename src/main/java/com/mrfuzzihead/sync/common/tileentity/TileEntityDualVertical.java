@@ -41,6 +41,16 @@ import ichun.common.core.EntityHelperBase;
 import ichun.common.core.network.PacketHandler;
 import io.netty.buffer.ByteBuf;
 
+/**
+ * Shared base for the two-block shell machines (constructor and storage): pair/top-half bookkeeping, the resync
+ * timeline, the player NBT snapshot, description packets and the shared energy-handler surface.
+ * <p>
+ * {@link TileEntityTreadmill} is deliberately not a subclass: it is also a two-block multiblock but carries no shell
+ * state (no owner, no player snapshot, no resync), pairs horizontally by facing rather than vertically, and shares
+ * only the energy handlers, which live in {@link EnergyHandlerBase}. Renaming this class to a shell-specific name
+ * would also change the public {@code SyncStartEvent#getShell()} type, so the asymmetry is accepted and documented
+ * here (audit REF-22).
+ */
 @Interface(iface = "cofh.api.energy.IEnergyHandler", modid = "CoFHCore")
 public abstract class TileEntityDualVertical extends EnergyHandlerBase implements IEnergyHandler {
 

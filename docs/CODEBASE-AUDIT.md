@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 15: **99.2 % line / 97.7 % branch**, 837 unit tests, 94 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 16: **99.4 % line / 98.4 % branch**, 858 unit tests, 94 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -83,6 +83,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 13 | ARCH-9 full session-config sync, ARCH-14 dependency scope, FEAT-6 locale cleanup + translations, golden NBT corpus + absent/unknown-key tests, block/item/Waila/radial branch sweeps | ✅ complete | `spotlessCheck`, `check` (670 tests), `gameTestServer` (94/94) | 90.5 % line / 80.2 % branch |
 | 14 | REF-11 shared energy base, PERF-8 roster packet batching, REF-10 shell lookup helpers, core/shell/api/Sync branch sweeps | ✅ complete | `spotlessCheck`, `check` (741 tests), `gameTestServer` (94/94) | 93.1 % line / 86.4 % branch |
 | 15 | REF-10 full block→TE logic move, REF-13 packet position helpers, tileentity branch sweeps, packet/MorphCompat/leftover sweeps | ✅ complete | `spotlessCheck`, `check` (837 tests), `gameTestServer` (94/94) | 99.2 % line / 97.7 % branch |
+| 16 | FEAT-7 radial UX, FEAT-9 destination warnings, PERF-18 particle throttle, REF-22 documented asymmetry, README config/requirements, leftover branch sweep | ✅ complete | `spotlessCheck`, `check` (858 tests), `gameTestServer` (94/94) | 99.4 % line / 98.4 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -449,12 +450,32 @@ Floors ratcheted: global 0.98 / 0.96; tileentity 0.98 / 0.98; packet 0.97 / 0.90
 **Verification:** `./gradlew spotlessCheck check` (837 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
 
+#### Batch 16 — radial UX, destination warnings, particle throttle, README, leftover branches ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| FEAT-7 | `RadialMenuSelection.displayName` draws `[Home] ` before home shells and falls back to `x, y, z` for blank names; `TickHandlerClient` uses it for the radial list. `PacketPlayerEnterStorage` sends `chat.sync.radial.empty` and leaves the radial closed when the client shell list is empty. Keys added to all five locales. | `RadialMenuSelectionTest`, `PacketClientHandlerTest` (empty and seeded radial), lang parity |
+| FEAT-9 (warning slice) | `PacketSyncRequest` sends `chat.sync.targetUnavailable` when the destination world or tile entity is missing, and `chat.sync.targetChunkUnloaded` (once, sync still proceeds) when the destination chunk is not loaded. | `PacketSyncRequestTest` (3 new cases), lang parity |
+| PERF-18 | Client particle rolls on `TileEntityTreadmill` run only on even total world ticks (`PARTICLE_ROLL_INTERVAL = 2`), halving particle spawns at unchanged per-roll probability. | `TileEntityTreadmillTest` cadence test |
+| REF-22 | Renaming `TileEntityDualVertical` would change the public `SyncStartEvent#getShell()` type, so the asymmetry with `TileEntityTreadmill` is documented on the class javadoc instead. | comment |
+| README | Added "Requirements" (MC 1.7.10/Forge, required iChunUtil, optional Morph/CoFH/WAILA) and "Configuration" (all 15 options, defaults, categories) sections. | README |
+| Leftover branch sweep | `Sync.serverStarted`, shell null-guard branches, `PacketBuf.Pos.toString`, null-roster `PacketShellList`, origin-null-world zoom finish, item vine/tallgrass/deadbush face test, block/core unreachable-branch documentation. | 858 tests total |
+
+Skipped (documented in the sweep): `Sync.mapHardmodeRecipe` (Mockito cannot instrument `CraftingManager` headless — its
+static initializer NPEs), `PacketSession`'s unreachable pre-check, `ShellHandler` null-tile guards, and three
+contradictory/unreachable guards.
+
+Floors ratcheted: global 0.98 / 0.97; packet 0.98 / 0.93; shell 0.98 / 0.97; block 0.98 / 0.97; core 0.98 / 0.98;
+item 0.98 / 0.97; common/Sync 0.90 / 0.86.
+
+**Verification:** `./gradlew spotlessCheck check` (858 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
 |---|---|
-| REF-22 — rename `TileEntityDualVertical` to a shell base name | Cosmetic, L-sized hierarchy rename that would churn every test |
-| PERF-7, PERF-11…PERF-18 — client render/tick hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle |
+| PERF-7, PERF-11…PERF-17 — client render hot paths | Client-only render work; cannot be proven by the headless or game-test harness without a visual oracle (PERF-18 landed in batch 16) |
 
 
 ---
@@ -702,7 +723,7 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-15 | Construction-progress render allocates and randomly removes from list copies every call, in both render passes | `client/model/ModelShellConstructor.java:380, 395-397, 406, 437` | ~2,400 list allocations/s with 20 machines in view |
 | PERF-16 | Every `EntityShellDestruction` allocates its own `ModelPixel` (~1,280 `ModelRenderer`s) | `client/entity/EntityShellDestruction.java:25, 37` | 30–40 k objects / several MB per death |
 | PERF-17 | Skin caches are unbounded and GL textures are never deleted or cleared on disconnect | `RenderShellDestruction.java:25-26, 113-118` | slow VRAM + heap leak across worlds |
-| PERF-18 | Treadmill spawns particles on up to 100 % of client ticks | `TileEntityTreadmill.java:126-145, 309-347` | 20 treadmills ≈ 400 particles/s |
+| PERF-18 | Treadmill spawns particles on up to 100 % of client ticks | `TileEntityTreadmill.java:126-145, 309-347` | ✅ **Fixed (batch 16)** — client particle rolls run every 2nd tick (`PARTICLE_ROLL_INTERVAL`), halving spawns at the same per-roll probability |
 | PERF-19 | WAILA body rebuilds a `DecimalFormat` and translated strings per frame while hovering | `client/HUDHandlerSync.java:35-95` (alloc at `:82`) | ✅ **Fixed (batch 8)** — one static formatter |
 
 ### Verified-clean (do not re-investigate)
@@ -766,7 +787,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 |---|---|---|
 | REF-20 | `client/HUDHandlerSync` is a **WAILA provider**, not an HUD handler | ✅ **Renamed (batch 8)** to `client/integration/WailaShellProvider`; the IMC payload and its resolving test were updated atomically |
 | REF-21 | `common/item/ItemPlaceholder` is the **Sync Core** item | ✅ **Renamed (batch 10)** to `ItemSyncCore` / `Sync.itemSyncCore`; unlocalized name, registry id and lang key untouched |
-| REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | Either rename to `TileEntityShellBase` + a `Pairable` interface, or accept the asymmetry with a comment |
+| REF-22 | `TileEntityDualVertical` is the shell base, but `TileEntityTreadmill` is equally dual-vertical and does not extend it | ✅ **Accepted (batch 16)** — the asymmetry is documented on `TileEntityDualVertical` (treadmill shares only `EnergyHandlerBase`; renaming would change the public `SyncStartEvent#getShell()` type) |
 | REF-23 | `ModelTreadmill.foorFront` | ✅ **Renamed (batch 3)** to `footFront` |
 | REF-24 | `TileEntityShellStorage.prevPlayerName` | ✅ **Renamed (batch 10)** to `renderedPlayerName` with a javadoc; no NBT key or behaviour change |
 
@@ -863,9 +884,9 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | ✅ **Built (batches 7 + 11)** — typed API plus package javadoc and a README pointer | S |
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
 | FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | ✅ **Fixed (batch 13)** — the 13 stub locales were deleted (Forge falls back to `en_US`), and `de_DE`, `es_ES`, `ko_KR`, `ru_RU` were completed to exact key parity (66 keys); `LangFileTest` now enforces full key-set parity. | S |
-| FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
+| FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | ✅ **Built (batch 16)** — `RadialMenuSelection.displayName` prefixes `[Home] ` and falls back to coordinates for blank names; `PacketPlayerEnterStorage` sends `chat.sync.radial.empty` instead of opening an empty radial | S |
 | FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | ✅ **Built (batch 10)** — a toggleable state line (syncing/occupied/idle + live countdown tick); owner and active already shown | S |
-| FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | Cross-dimension syncs into unloaded chunks are the documented cause of the "relog after syncing" warning | M |
+| FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | ✅ **Partly built (batch 16)** — `PacketSyncRequest` warns the player with `chat.sync.targetUnavailable` (missing target world/shell) and `chat.sync.targetChunkUnloaded` (destination chunk unloaded; sync still proceeds); a full client-side preview remains client-render work | M |
 
 Not recommended: achievements, a GUI config screen (iChunUtil already provides one), or extra block variants. They add surface without retiring risk.
 
