@@ -99,6 +99,83 @@ public class RadialMenuSelectionTest {
     }
 
     @Test
+    public void visibleShellsReturnsEmptyForANullList() {
+        assertTrue(
+            RadialMenuSelection.visibleShells(null, null, 2, 0)
+                .isEmpty());
+    }
+
+    @Test
+    public void visibleShellsSkipsNullEntries() {
+        ShellState shell = visible(0, 64, 0, 0);
+        List<ShellState> shells = new ArrayList<ShellState>();
+        shells.add(null);
+        shells.add(shell);
+
+        List<ShellState> visibleShells = RadialMenuSelection.visibleShells(shells, null, 2, 0);
+
+        assertEquals(1, visibleShells.size());
+        assertSame(shell, visibleShells.get(0));
+    }
+
+    @Test
+    public void visibleShellsCoversEachOriginCoordinateAndDimensionMismatch() {
+        ShellState shell = visible(0, 64, 0, 0);
+
+        assertTrue(
+            "x mismatch should stay visible",
+            RadialMenuSelection.visibleShells(sortedShells(shell), storage(mockWorld(0), 1, 64, 0), 2, 0)
+                .contains(shell));
+        assertTrue(
+            "y mismatch should stay visible",
+            RadialMenuSelection.visibleShells(sortedShells(shell), storage(mockWorld(0), 0, 65, 0), 2, 0)
+                .contains(shell));
+        assertTrue(
+            "z mismatch should stay visible",
+            RadialMenuSelection.visibleShells(sortedShells(shell), storage(mockWorld(0), 0, 64, 1), 2, 0)
+                .contains(shell));
+        assertTrue(
+            "dimension mismatch should stay visible",
+            RadialMenuSelection.visibleShells(sortedShells(shell), storage(mockWorld(-1), 0, 64, 0), 2, 0)
+                .contains(shell));
+
+        assertTrue(
+            "exact coordinate and dimension match is the origin",
+            RadialMenuSelection.visibleShells(sortedShells(shell), storage(mockWorld(0), 0, 64, 0), 2, 0)
+                .isEmpty());
+    }
+
+    @Test
+    public void visibleShellsCoversAllCrossDimensionPolicyCombinations() {
+        int[] dimensions = { 0, -1, 1, 2 };
+
+        for (int current : dimensions) {
+            for (int other : dimensions) {
+                ShellState shell = visible(0, 64, 0, other);
+                List<ShellState> shells = sortedShells(shell);
+
+                assertEquals(
+                    "allow 0 hides other dimensions",
+                    other == current,
+                    RadialMenuSelection.visibleShells(shells, null, 0, current)
+                        .contains(shell));
+
+                boolean allowOneExpected = current == 1 ? other == 1 : other != 1;
+                assertEquals(
+                    "allow 1 pairs the End only with the End",
+                    allowOneExpected,
+                    RadialMenuSelection.visibleShells(shells, null, 1, current)
+                        .contains(shell));
+
+                assertTrue(
+                    "allow 2 shows every dimension",
+                    RadialMenuSelection.visibleShells(shells, null, 2, current)
+                        .contains(shell));
+            }
+        }
+    }
+
+    @Test
     public void visibleShellsToleratesANullOriginWorld() {
         ShellState shell = visible(0, 64, 0, 0);
         TileEntityShellStorage origin = storage(null, 0, 64, 0);
@@ -123,6 +200,44 @@ public class RadialMenuSelectionTest {
     public void radialAngleIsTheDeadZoneSentinelInsideTheAcceptanceRadius() {
         assertEquals(-720.0, RadialMenuSelection.radialAngle(0.0, 0.0), 1.0e-6);
         assertEquals(-720.0, RadialMenuSelection.radialAngle(0.5, 0.5), 1.0e-6);
+    }
+
+    @Test
+    public void radialAngleCoversTheRemainingQuadrantArms() {
+        assertEquals(90.0, RadialMenuSelection.radialAngle(1.0, -1.0), 1.0e-6);
+        assertEquals(270.0, RadialMenuSelection.radialAngle(-1.0, -1.0), 1.0e-6);
+        assertEquals(270.0, RadialMenuSelection.radialAngle(-1.0, 0.0), 1.0e-6);
+    }
+
+    @Test
+    public void placementAnglePlacesTheFirstEntryAtTheTop() {
+        assertEquals(-Math.PI / 2.0, RadialMenuSelection.placementAngle(0, 4), 1.0e-9);
+        assertEquals(0.0, RadialMenuSelection.placementAngle(1, 4), 1.0e-9);
+        assertEquals(Math.PI / 2.0, RadialMenuSelection.placementAngle(2, 4), 1.0e-9);
+    }
+
+    @Test
+    public void isHighlightedRejectsNonPositiveSizeAndSmallMagnitude() {
+        assertFalse(RadialMenuSelection.isHighlighted(0, 0, 0.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(0, -1, 0.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(0, 4, 0.0, 0.6));
+        assertTrue(RadialMenuSelection.isHighlighted(0, 4, 0.0, 0.7));
+    }
+
+    @Test
+    public void isHighlightedWrapsTheTopSectorAcrossZero() {
+        assertTrue(RadialMenuSelection.isHighlighted(0, 4, 0.0, 1.0));
+        assertTrue(RadialMenuSelection.isHighlighted(0, 4, 44.0, 1.0));
+        assertTrue(RadialMenuSelection.isHighlighted(0, 4, 359.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(0, 4, 200.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(0, 4, -10.0, 1.0));
+    }
+
+    @Test
+    public void isHighlightedRejectsAnglesOutsideANonTopSector() {
+        assertTrue(RadialMenuSelection.isHighlighted(1, 4, 90.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(1, 4, 44.0, 1.0));
+        assertFalse(RadialMenuSelection.isHighlighted(1, 4, 136.0, 1.0));
     }
 
     @Test

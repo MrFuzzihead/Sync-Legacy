@@ -113,7 +113,7 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
     executionData.setFrom(jacocoExecFiles)
 
     violationRules {
-        // Global backstop. The suite measures ~88% line / ~71% branch; the floor sits below that so a small
+        // Global backstop. The suite measures ~90% line / ~80% branch; the floor sits below that so a small
         // refactor does not fail CI, but a real regression does.
         rule {
             limit {
@@ -160,12 +160,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.90")
+                minimum = BigDecimal("0.91")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.79")
+                minimum = BigDecimal("0.80")
             }
         }
         rule {
@@ -189,12 +189,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.83")
+                minimum = BigDecimal("0.95")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.57")
+                minimum = BigDecimal("0.90")
             }
         }
         rule {
@@ -218,12 +218,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.75")
+                minimum = BigDecimal("0.97")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.85")
+                minimum = BigDecimal("0.97")
             }
         }
         rule {
@@ -235,12 +235,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.92")
+                minimum = BigDecimal("0.98")
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.78")
+                minimum = BigDecimal("0.94")
             }
         }
         rule {
@@ -252,7 +252,12 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = BigDecimal("0.90")
+                minimum = BigDecimal("0.98")
+            }
+            limit {
+                counter = "BRANCH"
+                value = "COVEREDRATIO"
+                minimum = BigDecimal("0.93")
             }
         }
         rule {

@@ -123,13 +123,13 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
                     this.notifyBlockUpdate();
                 }
 
-            if (this.powerAmount() >= Sync.config.getInt("shellStoragePowerRequirement") && !this.hasPower) {
+            if (this.powerAmount() >= Sync.config.getSessionInt("shellStoragePowerRequirement") && !this.hasPower) {
                 this.hasPower = true;
                 ShellHandler.addShell(this.playerName, this, true);
                 this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
             }
 
-            if (this.powerAmount() < Sync.config.getInt("shellStoragePowerRequirement") && this.hasPower) {
+            if (this.powerAmount() < Sync.config.getSessionInt("shellStoragePowerRequirement") && this.hasPower) {
                 this.hasPower = false;
                 ShellHandler.removeShell(this.playerName, this);
                 this.worldObj.markBlockForUpdate(this.xCoord, this.yCoord, this.zCoord);
@@ -191,16 +191,16 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
 
     @Method(modid = "CoFHCore")
     public int receiveEnergy(ForgeDirection from, int maxReceive, boolean simulate) {
-        if (Sync.config.getInt("shellStoragePowerRequirement") == 0) {
+        if (Sync.config.getSessionInt("shellStoragePowerRequirement") == 0) {
             return 0;
         } else {
             int pow = maxReceive;
-            if (maxReceive > Sync.config.getInt("shellStoragePowerRequirement")) {
-                pow = Sync.config.getInt("shellStoragePowerRequirement");
+            if (maxReceive > Sync.config.getSessionInt("shellStoragePowerRequirement")) {
+                pow = Sync.config.getSessionInt("shellStoragePowerRequirement");
             }
 
             if (!simulate) {
-                this.powReceived = (int) (this.powReceived + (float) pow * Sync.config.getInt("ratioRF"));
+                this.powReceived = (int) (this.powReceived + (float) pow * Sync.config.getSessionInt("ratioRF"));
             }
 
             return pow;

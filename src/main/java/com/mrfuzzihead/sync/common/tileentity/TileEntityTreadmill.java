@@ -329,7 +329,7 @@ public class TileEntityTreadmill extends TileEntity implements IEnergyHandler {
 
     @Method(modid = "CoFHCore")
     void sendRFEnergyToNearbyDevices() {
-        float power = rfPerTick(this.powerOutput(), Sync.config.getInt("ratioRF"));
+        float power = rfPerTick(this.powerOutput(), Sync.config.getSessionInt("ratioRF"));
         int handlerCount = 0;
         IEnergyHandler[] handlers = new IEnergyHandler[ForgeDirection.VALID_DIRECTIONS.length];
 

@@ -36,6 +36,8 @@ import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.DamageSource;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProvider;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.ForgeDirection;
 
 import org.junit.After;
 import org.junit.Before;
@@ -48,6 +50,7 @@ import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.item.ItemSyncBlockPlacer;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
+import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
@@ -80,7 +83,13 @@ public class BlockDualVerticalTest {
 
         this.config = mock(Config.class);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
+        when(this.config.getInt("shellConstructionPowerRequirement")).thenReturn(48000);
+        when(this.config.getSessionInt("shellStoragePowerRequirement")).thenReturn(48000);
+        when(this.config.getInt("shellStoragePowerRequirement")).thenReturn(48000);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
+        when(this.config.getInt("ratioRF")).thenReturn(1);
         when(this.config.getInt("damageGivenOnShellConstruction")).thenReturn(2);
+        when(this.config.getSessionInt("damageGivenOnShellConstruction")).thenReturn(2);
         Sync.config = this.config;
 
         this.world = mock(World.class);
@@ -715,5 +724,506 @@ public class BlockDualVerticalTest {
 
         assertEquals(0.0F, this.block.getBlockBoundsMinY(), 0.0001F);
         assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+    }
+
+    @Test
+    public void onBlockActivatedWithFakePlayerLeavesConstructorUntouched() {
+        TileEntityShellConstructor constructor = new TileEntityShellConstructor();
+        constructor.setWorldObj(this.world);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(constructor);
+
+        assertFalse(this.block.onBlockActivated(this.world, 1, 2, 3, mock(FakePlayer.class), 1, 0.5F, 0.5F, 0.5F));
+        assertEquals("", constructor.getPlayerName());
+    }
+
+    @Test
+    public void onBlockActivatedReturnsFalseForAPlainTileEntity() {
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(new TileEntity());
+
+        assertFalse(this.block.onBlockActivated(this.world, 1, 2, 3, createPlayer(false), 1, 0.5F, 0.5F, 0.5F));
+    }
+
+    @Test
+    public void onBlockActivatedIgnoresDualVerticalsThatAreNeitherShellType() {
+        TileEntityDualVertical mockDual = mock(TileEntityDualVertical.class);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(mockDual);
+
+        assertFalse(this.block.onBlockActivated(this.world, 1, 2, 3, createPlayer(false), 1, 0.5F, 0.5F, 0.5F));
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillBackWithoutPairReturnsFalse() {
+        TileEntityTreadmill back = createTreadmill(10, 64, 10, 0, true);
+        back.pair = null;
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(back);
+
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, createPlayer(false), 1, 0.5F, 0.5F, 0.5F));
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillHandlesNullOrEmptyEntityLists() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        EntityPlayer player = createPlayer(false);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(null);
+
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillSkipsUnleashedWrongOwnerAndInvalidEntities() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        EntityPlayer player = createPlayer(false);
+
+        EntityPig unleashed = new EntityPig(this.world);
+        EntityPig other = new EntityPig(this.world);
+        EntityPig leashedToOther = new EntityPig(this.world);
+        leashedToOther.setLeashedToEntity(other, false);
+        EntityChicken invalid = new EntityChicken(this.world);
+        invalid.setLeashedToEntity(player, false);
+        List<Object> entities = new ArrayList<Object>();
+        entities.add(unleashed);
+        entities.add(leashedToOther);
+        entities.add(invalid);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(entities);
+
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+        assertNull(front.latchedEnt);
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillLeashedNonCreativeClearsLeashAndDropsIt() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        EntityPlayer player = createPlayer(false);
+        EntityPig pig = new EntityPig(this.world);
+        pig.setLeashedToEntity(player, false);
+        List<Object> entities = new ArrayList<Object>();
+        entities.add(pig);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(entities);
+
+        assertTrue(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+        assertEquals(pig, front.latchedEnt);
+        assertFalse(pig.getLeashed());
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillOnRemoteWorldReturnsTrueWithoutLatching() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        EntityPlayer player = createPlayer(false);
+        EntityPig pig = new EntityPig(this.world);
+        pig.setLeashedToEntity(player, false);
+        List<Object> entities = new ArrayList<Object>();
+        entities.add(pig);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class))).thenReturn(entities);
+        this.world.isRemote = true;
+        try {
+            assertTrue(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+            assertNull(front.latchedEnt);
+            assertTrue(pig.getLeashed());
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void onBlockActivatedTreadmillIgnoresNonMonsterPlacerItems() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(mock(ItemStack.class));
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+        assertNull(front.latchedEnt);
+    }
+
+    @Test
+    public void aSpawnEggWithDamage95LatchesAValidEntity() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemMonsterPlacer(), 1, 95));
+        EntityPig pig = new EntityPig(this.world);
+        Sync.treadmillEntityHashMap.put(EntityPig.class, 2);
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+        try (MockedStatic<ItemMonsterPlacer> eggs = Mockito.mockStatic(ItemMonsterPlacer.class)) {
+            eggs.when(
+                () -> ItemMonsterPlacer
+                    .spawnCreature(any(World.class), anyInt(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(pig);
+
+            assertTrue(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+            assertEquals(pig, treadmill.latchedEnt);
+        }
+    }
+
+    @Test
+    public void aSpawnEggWithWrongDamageDoesNothing() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemMonsterPlacer(), 1, 0));
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+
+        assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+        assertNull(treadmill.latchedEnt);
+    }
+
+    @Test
+    public void aSpawnEggOnRemoteWorldDoesNotSpawn() {
+        TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0, false);
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+        EntityPlayer player = createPlayer(false);
+        when(player.getCurrentEquippedItem()).thenReturn(new ItemStack(new ItemMonsterPlacer(), 1, 90));
+        when(this.world.getEntitiesWithinAABB(any(Class.class), any(AxisAlignedBB.class)))
+            .thenReturn(new ArrayList<Object>());
+        this.world.isRemote = true;
+        try {
+            assertFalse(this.block.onBlockActivated(this.world, 10, 64, 10, player, 1, 0.5F, 0.5F, 0.5F));
+            assertNull(treadmill.latchedEnt);
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void setBlockBoundsForStorageCoversOccupancyAndPairBranches() {
+        TileEntityShellStorage empty = new TileEntityShellStorage();
+        empty.setWorldObj(this.world);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(empty);
+        this.block.setBlockBoundsBasedOnState(this.world, 1, 2, 3);
+        assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+        TileEntityShellStorage occupied = new TileEntityShellStorage();
+        occupied.setWorldObj(this.world);
+        occupied.occupied = true;
+        when(this.world.getTileEntity(2, 2, 3)).thenReturn(occupied);
+        this.block.setBlockBoundsBasedOnState(this.world, 2, 2, 3);
+        assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+        TileEntityShellStorage orphanTop = new TileEntityShellStorage();
+        orphanTop.setWorldObj(this.world);
+        orphanTop.top = true;
+        when(this.world.getTileEntity(3, 2, 3)).thenReturn(orphanTop);
+        this.block.setBlockBoundsBasedOnState(this.world, 3, 2, 3);
+        assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+        TileEntityShellStorage bottom = new TileEntityShellStorage();
+        bottom.setWorldObj(this.world);
+        TileEntityShellStorage top = new TileEntityShellStorage();
+        top.setWorldObj(this.world);
+        top.top = true;
+        top.pair = bottom;
+        bottom.pair = top;
+        bottom.occupied = true;
+        when(this.world.getTileEntity(4, 2, 3)).thenReturn(top);
+        this.block.setBlockBoundsBasedOnState(this.world, 4, 2, 3);
+        assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+
+        bottom.occupied = false;
+        when(this.world.getTileEntity(5, 2, 3)).thenReturn(top);
+        top.xCoord = 5;
+        bottom.xCoord = 5;
+        this.block.setBlockBoundsBasedOnState(this.world, 5, 2, 3);
+        assertEquals(1.0F, this.block.getBlockBoundsMaxY(), 0.0001F);
+    }
+
+    @Test
+    public void addCollisionBoxesForTopHalfUsesBottomFaceAndAddsCap() {
+        TileEntityShellConstructor bottom = new TileEntityShellConstructor();
+        bottom.setWorldObj(this.world);
+        bottom.top = false;
+        bottom.face = 3;
+        bottom.doorOpen = true;
+        TileEntityShellConstructor top = new TileEntityShellConstructor();
+        top.setWorldObj(this.world);
+        top.top = true;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(top);
+        when(this.world.getTileEntity(1, 1, 3)).thenReturn(bottom);
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+
+        assertEquals("three walls plus the top cap", 4, boxes.size());
+    }
+
+    @Test
+    public void addCollisionBoxesForOpenConstructorFace2SkipsFrontWall() {
+        TileEntityShellConstructor shell = new TileEntityShellConstructor();
+        shell.setWorldObj(this.world);
+        shell.top = false;
+        shell.face = 2;
+        shell.doorOpen = true;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(shell);
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+
+        assertEquals(3, boxes.size());
+    }
+
+    @Test
+    public void addCollisionBoxesForTopHalfWithoutPairFallsBackToSolidBox() {
+        TileEntityShellConstructor top = new TileEntityShellConstructor();
+        top.setWorldObj(this.world);
+        top.top = true;
+        top.face = 0;
+        top.doorOpen = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(top);
+        when(this.world.getTileEntity(1, 1, 3)).thenReturn(null);
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+
+        assertEquals(1, boxes.size());
+    }
+
+    @Test
+    public void addCollisionBoxesForDualVerticalSubclassLeavesNoBoxes() {
+        TileEntityDualVertical mockDual = mock(TileEntityDualVertical.class);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(mockDual);
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+
+        assertTrue(boxes.isEmpty());
+    }
+
+    @Test
+    public void addCollisionBoxesForUnknownTileLeavesNoBoxes() {
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(new TileEntity());
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+
+        assertTrue(boxes.isEmpty());
+    }
+
+    @Test
+    public void addCollisionBoxesForOccupiedOrSyncingStorageUsesSolidBox() {
+        TileEntityShellStorage occupied = new TileEntityShellStorage();
+        occupied.setWorldObj(this.world);
+        occupied.occupied = true;
+        occupied.syncing = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(occupied);
+        List<Object> boxes = new ArrayList<Object>();
+        AxisAlignedBB area = AxisAlignedBB.getBoundingBox(1.0, 2.0, 3.0, 2.0, 4.0, 4.0);
+        this.block.addCollisionBoxesToList(this.world, 1, 2, 3, area, boxes, null);
+        assertEquals(1, boxes.size());
+
+        TileEntityShellStorage syncing = new TileEntityShellStorage();
+        syncing.setWorldObj(this.world);
+        syncing.occupied = false;
+        syncing.syncing = true;
+        when(this.world.getTileEntity(2, 2, 3)).thenReturn(syncing);
+        List<Object> syncingBoxes = new ArrayList<Object>();
+        AxisAlignedBB secondArea = AxisAlignedBB.getBoundingBox(2.0, 2.0, 3.0, 3.0, 4.0, 4.0);
+        this.block.addCollisionBoxesToList(this.world, 2, 2, 3, secondArea, syncingBoxes, null);
+        assertEquals(1, syncingBoxes.size());
+    }
+
+    @Test
+    public void onNeighborBlockChangeOnClientSkipsPlacerDrop() {
+        TileEntityShellConstructor shell = new TileEntityShellConstructor();
+        shell.top = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(shell);
+        Block floor = mock(Block.class);
+        when(floor.isOpaqueCube()).thenReturn(false);
+        when(this.world.getBlock(1, 1, 3)).thenReturn(floor);
+        this.world.isRemote = true;
+        try {
+            this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
+            verify(this.world, never()).spawnEntityInWorld(any(Entity.class));
+            verify(this.world).setBlockToAir(1, 2, 3);
+        } finally {
+            this.world.isRemote = false;
+        }
+    }
+
+    @Test
+    public void onNeighborBlockChangeWithoutPlacerSkipsPlacerDrop() {
+        TileEntityShellConstructor shell = new TileEntityShellConstructor();
+        shell.top = false;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(shell);
+        Block floor = mock(Block.class);
+        when(floor.isOpaqueCube()).thenReturn(false);
+        when(this.world.getBlock(1, 1, 3)).thenReturn(floor);
+        net.minecraft.item.Item current = Sync.itemBlockPlacer;
+        try {
+            Sync.itemBlockPlacer = null;
+            this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
+            verify(this.world, never()).spawnEntityInWorld(any(Entity.class));
+            verify(this.world).setBlockToAir(1, 2, 3);
+        } finally {
+            Sync.itemBlockPlacer = current;
+        }
+    }
+
+    @Test
+    public void onNeighborBlockChangeIgnoresTopHalfOfDifferentClass() {
+        TileEntityShellConstructor bottom = new TileEntityShellConstructor();
+        bottom.top = false;
+        TileEntityShellStorage top = new TileEntityShellStorage();
+        top.top = true;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(bottom);
+        when(this.world.getTileEntity(1, 3, 3)).thenReturn(top);
+        Block floor = mock(Block.class);
+        when(floor.isOpaqueCube()).thenReturn(false);
+        when(this.world.getBlock(1, 1, 3)).thenReturn(floor);
+
+        this.block.onNeighborBlockChange(this.world, 1, 2, 3, floor);
+
+        verify(this.world).setBlockToAir(1, 2, 3);
+        verify(this.world, never()).setBlockToAir(1, 3, 3);
+    }
+
+    @Test
+    public void onNeighborBlockChangeKeepsTreadmillWithoutTreadmillBelow() {
+        TileEntityTreadmill upper = createTreadmill(1, 2, 3, 0, false);
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(upper);
+        when(this.world.getTileEntity(1, 1, 3)).thenReturn(null);
+
+        this.block.onNeighborBlockChange(this.world, 1, 2, 3, this.block);
+
+        verify(this.world, never()).setBlockToAir(anyInt(), anyInt(), anyInt());
+    }
+
+    @Test
+    public void breakBlockIgnoresTilesThatAreNeitherShellNorTreadmill() {
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(null);
+
+        this.block.breakBlock(this.world, 1, 2, 3, this.block, 0);
+
+        verify(this.world, never()).playAuxSFX(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+        verify(this.world, never()).spawnEntityInWorld(any(Entity.class));
+    }
+
+    @Test
+    public void isSideSolidRejectsUnknownFacingForShelves() {
+        TileEntityShellStorage storage = new TileEntityShellStorage();
+        storage.face = 4;
+        when(this.world.getTileEntity(1, 2, 3)).thenReturn(storage);
+
+        assertFalse(this.block.isSideSolid(this.world, 1, 2, 3, ForgeDirection.NORTH));
+    }
+
+    @Test
+    public void breakBlockTreadmillUsesFacingOffsetsForBothHalves() {
+        for (int face = 0; face < 4; face++) {
+            for (int backIndex = 0; backIndex < 2; backIndex++) {
+                boolean back = backIndex == 1;
+                World testWorld = mock(World.class);
+                TileEntityTreadmill treadmill = new TileEntityTreadmill();
+                treadmill.setWorldObj(testWorld);
+                treadmill.xCoord = 10;
+                treadmill.yCoord = 64;
+                treadmill.zCoord = 10;
+                treadmill.face = face;
+                treadmill.back = back;
+                when(testWorld.getTileEntity(10, 64, 10)).thenReturn(treadmill);
+
+                int expectedX = back ? (face == 1 ? 11 : (face == 3 ? 9 : 10))
+                    : (face == 1 ? 9 : (face == 3 ? 11 : 10));
+                int expectedZ = back ? (face == 0 ? 9 : (face == 2 ? 11 : 10))
+                    : (face == 0 ? 11 : (face == 2 ? 9 : 10));
+
+                this.block.breakBlock(testWorld, 10, 64, 10, this.block, BlockDualVertical.META_TREADMILL);
+
+                verify(testWorld, Mockito.atLeastOnce()).getTileEntity(expectedX, 64, expectedZ);
+                verify(testWorld, never()).playAuxSFX(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+            }
+        }
+    }
+
+    @Test
+    public void breakBlockTreadmillWithUnlinkedPartnerSkipsAuxAndStillDropsFrontPlacer() {
+        TileEntityTreadmill front = createTreadmill(10, 64, 10, 0, false);
+        TileEntityTreadmill partner = createTreadmill(10, 64, 11, 0, false);
+        partner.pair = null;
+        when(this.world.getTileEntity(10, 64, 10)).thenReturn(front);
+        when(this.world.getTileEntity(10, 64, 11)).thenReturn(partner);
+
+        this.block.breakBlock(this.world, 10, 64, 10, this.block, BlockDualVertical.META_TREADMILL);
+
+        verify(this.world, never()).playAuxSFX(anyInt(), anyInt(), anyInt(), anyInt(), anyInt());
+        verify(this.world, never()).setBlockToAir(10, 64, 11);
+        verify(this.world, Mockito.times(1)).spawnEntityInWorld(any(EntityItem.class));
+    }
+
+    @Test
+    public void breakBlockTreadmillWithBackPartnerSkipsDrop() {
+        World testWorld = mock(World.class);
+        TileEntityTreadmill front = new TileEntityTreadmill();
+        front.setWorldObj(testWorld);
+        front.xCoord = 20;
+        front.yCoord = 64;
+        front.zCoord = 10;
+        front.face = 0;
+        front.back = false;
+        TileEntityTreadmill partner = new TileEntityTreadmill();
+        partner.setWorldObj(testWorld);
+        partner.xCoord = 20;
+        partner.yCoord = 64;
+        partner.zCoord = 11;
+        partner.face = 0;
+        partner.back = true;
+        front.pair = partner;
+        partner.pair = front;
+        when(testWorld.getTileEntity(20, 64, 10)).thenReturn(front);
+        when(testWorld.getTileEntity(20, 64, 11)).thenReturn(partner);
+
+        this.block.breakBlock(testWorld, 20, 64, 10, this.block, BlockDualVertical.META_TREADMILL);
+
+        verify(testWorld).playAuxSFX(2001, 20, 64, 11, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(testWorld).setBlockToAir(20, 64, 11);
+        verify(testWorld, never()).spawnEntityInWorld(any(Entity.class));
+    }
+
+    @Test
+    public void breakBlockTreadmillOnClientSkipsDrop() {
+        World testWorld = mock(World.class);
+        testWorld.isRemote = true;
+        TileEntityTreadmill front = new TileEntityTreadmill();
+        front.setWorldObj(testWorld);
+        front.xCoord = 21;
+        front.yCoord = 64;
+        front.zCoord = 10;
+        front.face = 0;
+        front.back = false;
+        TileEntityTreadmill partner = new TileEntityTreadmill();
+        partner.setWorldObj(testWorld);
+        partner.xCoord = 21;
+        partner.yCoord = 64;
+        partner.zCoord = 11;
+        partner.face = 0;
+        partner.back = false;
+        front.pair = partner;
+        partner.pair = front;
+        when(testWorld.getTileEntity(21, 64, 10)).thenReturn(front);
+        when(testWorld.getTileEntity(21, 64, 11)).thenReturn(partner);
+
+        this.block.breakBlock(testWorld, 21, 64, 10, this.block, BlockDualVertical.META_TREADMILL);
+
+        verify(testWorld).playAuxSFX(2001, 21, 64, 11, Block.getIdFromBlock(Sync.blockDualVertical));
+        verify(testWorld).setBlockToAir(21, 64, 11);
+        verify(testWorld, never()).spawnEntityInWorld(any(Entity.class));
     }
 }

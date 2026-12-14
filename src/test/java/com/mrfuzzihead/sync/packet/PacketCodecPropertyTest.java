@@ -214,6 +214,7 @@ public class PacketCodecPropertyTest extends PacketTestSupport {
             clearInvocations(config);
             ByteBuf buffer = Unpooled.buffer();
             new PacketSession().writeTo(buffer, Side.CLIENT);
+            assertEquals(20, buffer.readableBytes());
             new PacketSession().readFrom(buffer, Side.CLIENT);
             assertEquals(0, buffer.readableBytes());
             verify(config).updateSession("shellConstructionPowerRequirement", requirement);

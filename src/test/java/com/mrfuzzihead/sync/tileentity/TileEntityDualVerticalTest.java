@@ -105,7 +105,7 @@ public class TileEntityDualVerticalTest {
         this.previousBlock = Sync.blockDualVertical;
         this.config = mock(Config.class);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
-        when(this.config.getInt("shellStoragePowerRequirement")).thenReturn(0);
+        when(this.config.getSessionInt("shellStoragePowerRequirement")).thenReturn(0);
         Sync.config = this.config;
         Sync.logger = mock(Logger.class);
         this.world = mock(World.class);

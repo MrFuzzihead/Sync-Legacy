@@ -24,9 +24,9 @@ import org.junit.Test;
 
 /**
  * Pins the packaged language resources. A missing key only shows up in game as a raw translation token (or, for
- * {@code ChatComponentTranslation}, as dropped or surplus arguments), so the checks here are key presence and format
- * placeholder parity rather than prose. Total key counts are deliberately not asserted: the stub locales are an
- * accepted state and a count assertion would be noise.
+ * {@code ChatComponentTranslation}, as dropped or surplus arguments), so the checks here are key parity, key presence
+ * and format placeholder parity rather than prose. Every packaged locale is complete and must carry exactly the same
+ * key set as {@code en_US}.
  */
 public class LangFileTest {
 
@@ -35,8 +35,7 @@ public class LangFileTest {
     /**
      * Classpath directories cannot be listed reliably from a test, so the shipped locales are declared explicitly.
      */
-    private static final String[] LOCALES = { "da_DK", "de_DE", "en_US", "es_AR", "es_ES", "et_EE", "fi_FI", "fr_FR",
-        "hr_HR", "ko_KR", "nb_NO", "nl_NL", "pl_PL", "pt_BR", "ru_RU", "uk_UA", "zh_CN", "zh_TW" };
+    private static final String[] LOCALES = { "de_DE", "en_US", "es_ES", "ko_KR", "ru_RU" };
 
     /** The config options declared in {@code Sync.preLoad}; each needs a {@code .name} and a {@code .comment}. */
     private static final String[] CONFIG_OPTIONS = { "shellConstructionPowerRequirement",
@@ -145,10 +144,34 @@ public class LangFileTest {
     }
 
     @Test
+    public void everyPackagedLocaleHasTheSameKeysAsEnglish() {
+        LangFile english = FILES.get("en_US");
+        Set<String> expected = new LinkedHashSet<>(english.keys);
+
+        for (LangFile file : FILES.values()) {
+            Set<String> actual = new LinkedHashSet<>(file.keys);
+            List<String> missing = new ArrayList<>();
+            for (String key : expected) {
+                if (!actual.contains(key)) {
+                    missing.add(key);
+                }
+            }
+            List<String> extra = new ArrayList<>();
+            for (String key : actual) {
+                if (!expected.contains(key)) {
+                    extra.add(key);
+                }
+            }
+            assertTrue(file.locale + ".lang is missing keys from en_US: " + missing, missing.isEmpty());
+            assertTrue(file.locale + ".lang has extra keys not in en_US: " + extra, extra.isEmpty());
+        }
+    }
+
+    @Test
     public void commandKeysAreDeclaredTogetherPerLocale() {
-        // Thirteen locales are still partial stubs and do not carry the command strings yet (see the audit's FEAT-6).
-        // A locale may omit both, but a half-translated command is the failure mode that produces a raw key or a
-        // dropped argument at runtime, so require both or neither.
+        // Every packaged locale is complete, so both command keys must be present in every file.
+        // A half-translated command is the failure mode that produces a raw key or a dropped argument at runtime,
+        // so require both or neither.
         for (LangFile file : FILES.values()) {
             boolean hasSuccess = file.entries.containsKey(COMMAND_KEYS[0]);
             boolean hasUsage = file.entries.containsKey(COMMAND_KEYS[1]);

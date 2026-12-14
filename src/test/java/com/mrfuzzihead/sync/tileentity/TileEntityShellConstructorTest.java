@@ -63,8 +63,8 @@ public class TileEntityShellConstructorTest {
         this.previousConfig = Sync.config;
         this.previousLogger = Sync.logger;
         this.config = mock(Config.class);
-        when(this.config.getInt("ratioRF")).thenReturn(1);
-        when(this.config.getInt("shellStoragePowerRequirement")).thenReturn(0);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
+        when(this.config.getSessionInt("shellStoragePowerRequirement")).thenReturn(0);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(100);
         Sync.config = this.config;
         Sync.logger = mock(Logger.class);
@@ -233,6 +233,17 @@ public class TileEntityShellConstructorTest {
 
         assertEquals(24, tile.receiveEnergy(ForgeDirection.UP, 500, false));
         assertEquals(24, getPowReceived(tile));
+    }
+
+    @Test
+    public void receiveEnergyUsesTheSyncedRatioRfNotTheLocalValue() {
+        when(this.config.getInt("ratioRF")).thenReturn(999);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(2);
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.setPlayerName("Alice");
+
+        assertEquals(10, tile.receiveEnergy(ForgeDirection.UP, 10, false));
+        assertEquals("the server-synced session ratio must win over the local config", 20, getPowReceived(tile));
     }
 
     @Test

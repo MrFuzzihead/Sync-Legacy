@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 12: **87.8 % line / 71.0 % branch**, 564 unit tests, 94 in-game checks (4 tick-driven scenarios). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 13: **90.5 % line / 80.2 % branch**, 670 unit tests, 94 in-game checks (4 tick-driven scenarios). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -80,6 +80,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 10 | ARCH-10 (Morph), FEAT-8, REF-13 (codec purity), REF-21, REF-24, constructor/storage/WAILA coverage sweep | ✅ complete | `spotlessCheck`, `check` (479 tests), `gameTestServer` (79/79) | 82.8 % line / 67.9 % branch |
 | 11 | ARCH-6/FEAT-1 persistent shell registry, ARCH-16, FEAT-4, packet codec property/fuzz sweep, block/TE branch sweep | ✅ complete | `spotlessCheck`, `check` (531 tests), `gameTestServer` (86/86) | 84.3 % line / 69.4 % branch |
 | 12 | ARCH-6 respawn fallback (restore persisted shells from unloaded chunks), FEAT-3 config options (dimension blacklist, treadmill blacklist, keep inventory), packet client-handler tests, `Sync.preLoad`/`load` coverage, gameTest registry persistence | ✅ complete | `spotlessCheck`, `check` (564 tests), `gameTestServer` (94/94) | 87.8 % line / 71.0 % branch |
+| 13 | ARCH-9 full session-config sync, ARCH-14 dependency scope, FEAT-6 locale cleanup + translations, golden NBT corpus + absent/unknown-key tests, block/item/Waila/radial branch sweeps | ✅ complete | `spotlessCheck`, `check` (670 tests), `gameTestServer` (94/94) | 90.5 % line / 80.2 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -150,9 +151,10 @@ The queue adds at most one tick of latency to a sync request, which the client's
 | In-game save-window guard | `ServerGameTests` now writes the storage NBT with `canSavePlayer = 30` and asserts the owner and inventory still survive the reload — the in-game regression guard for BUG-1. | 49/49 checks (was 47) |
 | Static resources | New `LangFileTest` (key presence, duplicate keys, placeholder-count parity, stray `%`, command-key pairing) and `MetadataTest` (processed `mcmod.info` modid/version/mcversion/authors). | +11 tests |
 
-**Known test gap recorded by the new lang test:** 13 locales (`da_DK`, `es_AR`, `et_EE`, `fi_FI`, `fr_FR`, `hr_HR`,
-`nb_NO`, `nl_NL`, `pl_PL`, `pt_BR`, `uk_UA`, `zh_CN`, `zh_TW`) still omit both command strings. The test enforces
-"both or neither" rather than demanding translations; FEAT-6 remains open.
+**Known test gap recorded by the new lang test (since resolved under FEAT-6):** the 13 stub locales (`da_DK`,
+`es_AR`, `et_EE`, `fi_FI`, `fr_FR`, `hr_HR`, `nb_NO`, `nl_NL`, `pl_PL`, `pt_BR`, `uk_UA`, `zh_CN`, `zh_TW`) were
+deleted, and `de_DE`, `es_ES`, `ko_KR` and `ru_RU` were brought to exact key parity with `en_US`; the test now
+enforces full key-set parity.
 
 ### Batch 5 — hot paths, constants, generics, client handlers
 
@@ -392,6 +394,27 @@ Floors ratcheted: global 0.86 / 0.70; packet 0.90 line / 0.79 branch; `common.co
 mod entrypoint package 0.80 line / 0.77 branch (was 0.42 line only).
 
 **Verification:** `./gradlew spotlessCheck check` (564 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
+#### Batch 13 — session config sync, locale cleanup, golden NBT corpus, branch sweeps ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| ARCH-9 session sync | `PacketSession` keeps its frozen four-int prefix and appends `count` plus `(name, int)` for every INTEGER session property from `Sync.config.sessionProps` (capped at 256, legacy names skipped). `readFrom` tolerates a 16-byte old-server payload, ignores an out-of-range count, and on a non-client side drains the tail without calling `updateSession`. `TileEntityShellConstructor`/`TileEntityShellStorage`/`TileEntityTreadmill` now read `ratioRF`/`shellStoragePowerRequirement` through `getSessionInt`. | 4 new `PacketSessionTest` cases, `PacketCodecPropertyTest` length pin, TE stub updates + `receiveEnergyUsesTheSyncedRatioRfNotTheLocalValue` |
+| ARCH-14 | iChunUtil moved from `api` to `implementation` (no public API type references it), so the CurseMaven coordinate no longer leaks onto consumers' compile classpath. | dependency scope only |
+| FEAT-6 locales | 13 stub `.lang` files deleted (13 locales now fall back to `en_US`); `de_DE`, `es_ES`, `ko_KR`, `ru_RU` completed to exact parity with `en_US` (66 keys each). `LangFileTest` now asserts full key-set parity in addition to placeholder/duplicate/stray-`%` checks. | `LangFileTest.everyPackagedLocaleHasTheSameKeysAsEnglish` |
+| Golden NBT corpus | Four checked-in compressed fixtures (`tile_entity_shell_storage/constructor/treadmill.dat`, `shell_registry.dat`) generated by the real `writeToNBT`; `GoldenNbtTest` loads them, asserts pinned fields and full re-serialized equality, and pins absent-key defaults plus unknown-key tolerance. | `GoldenNbtTest` |
+| Block branch sweep | Closed `BlockDualVertical` branches in activation (FakePlayer, top-half pair, Morph, creative/remote, nametag matrix, treadmill leash/egg), collision/bounds, neighbor change, `removedByPlayer`, `breakBlock` (death packet, sync abort + drops, treadmill offsets) and `isSideSolid`. | `common.block` 84.6 → 97.1 line / 58.6 → 94.6 branch |
+| Item / Waila / radial sweep | `ItemSyncBlockPlacer` snow/replaceable/placement faces, `ItemSyncCore`/`ItemBlockShell` branches, WAILA tooltip/body states and `RadialMenuSelection` filter/ordering branches. | `common.item` 100 / 97.6; `client.integration` 100 / 100; `client.core` 100 / 96.1 |
+
+**Harness note:** real `Blocks.*` constants are null in the headless test JVM because `Blocks.<clinit>` reads an
+empty block registry. Branch tests for conditions comparing against `Blocks.*` should use mocked `Block` values or
+avoid relying on the vanilla registry being populated.
+
+Floors ratcheted: global 0.89 / 0.79; block 0.95 / 0.90; packet 0.91 / 0.80; item 0.98 / 0.93;
+client.integration 0.97 / 0.97; client.core 0.98 / 0.94.
+
+**Verification:** `./gradlew spotlessCheck check` (670 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
@@ -774,7 +797,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 | ARCH-6 | **The shell registry is memory-only.** No `WorldSavedData` anywhere; `playerShells` is populated only from *ticking* TEs. A shell in an unloaded chunk is invisible to `getClosestRespawnShell`, and a lost chunk ticket means the player's extra life silently disappears | ✅ **Fixed (batch 11 + 12)** — versioned `ShellRegistryData` in the overworld `MapStorage`, recorded on add/remove, loaded on world load; `/sync list` shows unloaded shells and `/sync reset` repairs them offline. `getClosestRespawnShell` now restores persisted shells whose chunk is unloaded (loads that chunk, re-registers the live unit, rejects records whose block is gone or changed owner) and honors the dimension blacklist; unloaded worlds are skipped rather than loaded | High |
 | ARCH-7 | Packet discriminator ids are array positions — inserting/reordering a class renumbers the protocol | ✅ **Fixed (batch 8)** — order documented and pinned by a test | Medium |
 | ARCH-8 | Block/item/TE registry names and metadata are load-bearing, unversioned, and untested | ✅ **Fixed (batch 8)** — constants with "do not rename" comments, values pinned by tests | Medium |
-| ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | Medium |
+| ARCH-9 | Config is read through two mechanisms (`getInt` vs `getSessionInt`); only four options are synced, so client and server disagree on `ratioRF`, `shellStoragePowerRequirement`, `allowChunkLoading`, `crossDimensionalSyncingOnDeath`, … | ✅ **Fixed (batch 13)** — `PacketSession` appends `count` + `(name, int)` for every integer session property (legacy four-int prefix preserved; 16-byte old-server payloads still apply the prefix; a non-client side drains the tail without mutating session state). The client-executed TE reads (`ratioRF`, `shellStoragePowerRequirement`) now use `getSessionInt`; server-side reads keep using the authoritative local config. | Medium |
 | ARCH-10 | Optional deps are `compileOnly` but not all use sites are guarded: Morph calls are guarded by a boolean only (works today because the signatures are primitives, fragile tomorrow), Waila has no `@Optional.Interface`, and `@Mod(dependencies=…)` lacks `after:Morph` | ✅ **Fixed (batches 8 + 10)** — `after:Morph`, Waila `@Optional.Interface`, and both Morph calls go through `MorphCompat` `@Optional.Method(modid = "Morph")` helpers | Low |
 
 **ARCH-6 is the largest single architectural gap** and the reason "extra life" cannot be trusted: the feature depends on a global map that is rebuilt by ticking tile entities and cleared on server stop. A per-dimension `WorldSavedData` (player, position, dimension, type, home flag, NBT `version` from day one) would make the registry authoritative, make death-time lookup independent of chunk loading, and make admin tooling possible. Effort L, and it is the prerequisite for FEAT-1.
@@ -793,7 +816,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 | ARCH-11 | The `game-test.yml` header claims `-DgameTest=true` and "the JaCoCo agent attached"; neither is true — `addon.gradle.kts` reads `project.hasProperty("gameTest")`/task names and deliberately does **not** instrument the game run | ✅ **Fixed (batch 4)** — header rewritten | Medium (misleading docs) |
 | ARCH-12 | `gameTestServer` is an empty `DefaultTask` whose only content is a conditional `dependsOn(runServer)`; `check` compiles the game-test source set but never runs it | ✅ **Fixed (batch 4)** — timeout, `gameTestVerify`, artifact staging | Medium |
 | ARCH-13 | `jitpack.yml` is a two-line stub: GTNH/RFG needs `install: ./gradlew publishToMavenLocal` and a JDK pin, otherwise JitPack produces nothing | ✅ **Fixed (batch 8)** — `jdk: openjdk17` + `publishToMavenLocal`, pinned by a test | Medium |
-| ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | Medium |
+| ARCH-14 | `api("curse.maven:iChunUtil…")` is published to consumers who cannot resolve a CurseMaven coordinate; the scope is right, the repository is not | ✅ **Fixed (batch 13)** — no public API type references iChunUtil, so the dependency is now `implementation` and the CurseMaven coordinate no longer leaks onto consumers' compile classpath | Low |
 | ARCH-15 | `mcmod.info` declares `requiredMods: []` and `useDependencyInformation: false` despite a hard iChunUtil requirement; `curseForgeProjectId`/`modrinthProjectId` are empty | ✅ **Fixed (batch 8)** — `requiredMods: ["iChunUtil"]`, `useDependencyInformation: true` (project ids remain empty) | Low |
 | ARCH-16 | `ModVersionChecker` hardcodes `"4.0.1"` while the jar version comes from `Tags.VERSION` | ✅ **Fixed (batch 11)** — reports `Tags.VERSION` | Low |
 
@@ -810,7 +833,7 @@ Each item names the problem it solves. Ordered by (value ÷ effort).
 | FEAT-3 | **Config that packs actually need**: `dimensionBlacklist`, removable/blacklisted treadmill entities, `keepInventoryOnSync` | ✅ **Built (batch 12)** — comma-separated dimension ids and FQCN treadmill classes (subclasses included), `keepInventoryOnSync`; server-authoritative reads in `PacketSyncRequest`, `SyncAPI.powerFor`, the respawn selection and `onResyncSnapshot` | M |
 | FEAT-4 | **Typed API + `package-info`**: `SyncAPI.registerTreadmillEntity(Class<? extends EntityLiving>, int)` with the IMC as a thin adapter | ✅ **Built (batches 7 + 11)** — typed API plus package javadoc and a README pointer | S |
 | FEAT-5 | **`/sync` diagnostics** (part of FEAT-2): dump `resyncPlayer`, `canSavePlayer`, `syncing`, ticket state for a block | Debugging a "stuck in limbo" report currently requires reading NBT in an NBT editor | ✅ **Built (batch 7)** — the list line carries coords, dim, type, home, progress and the state flags | S |
-| FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | Every non-English config screen currently shows a raw key for that option, and 10 locales are 7–13-key stubs (worse than falling back to `en_US`). A parity test now exists; the translations are still missing. | S |
+| FEAT-6 | **Finish or delete the 10 stub locales**; add the missing `reduceHealthOnDeathSync` keys to all 17 files | ✅ **Fixed (batch 13)** — the 13 stub locales were deleted (Forge falls back to `en_US`), and `de_DE`, `es_ES`, `ko_KR`, `ru_RU` were completed to exact key parity (66 keys); `LangFileTest` now enforces full key-set parity. | S |
 | FEAT-7 | **Home-shell UX**: show the home marker in the radial list (it exists in the tooltip only), and a "no shells available" message when the radial opens empty | The radial opening with nothing in it is indistinguishable from a bug | S |
 | FEAT-8 | **Waila: show whether a shell is mid-sync and who is inside it** | ✅ **Built (batch 10)** — a toggleable state line (syncing/occupied/idle + live countdown tick); owner and active already shown | S |
 | FEAT-9 | **Client-side preview of the destination chunk** (or at least a confirmation when the destination chunk is unloaded) | Cross-dimension syncs into unloaded chunks are the documented cause of the "relog after syncing" warning | M |
@@ -1013,10 +1036,10 @@ Recommended changes (≈4 h):
 
 ### 7.6 What can be tested headless and currently is not
 
-- **Language files** (18 files). Assert: `en_US` contains every key referenced from Java; every non-English file has the same `%s` count as `en_US`. Today `da_DK`/`fr_FR`/`hr_HR`/`pl_PL`/`pt_BR` have 7 keys and `reduceHealthOnDeathSync` is missing from **all 17** non-English files. ~60 lines, 1 hour, and it catches the class of bug that only appears when a German player runs `/sync clear`.
+- **Language files** (5 files: `en_US`, `de_DE`, `es_ES`, `ko_KR`, `ru_RU`, all at key parity). Assert: `en_US` contains every key referenced from Java; every non-English file has the same key set and the same `%s` count as `en_US`. ~60 lines, 1 hour, and it catches the class of bug that only appears when a German player runs `/sync clear`.
 - **`mcmod.info` vs the `@Mod` annotation**: parse with Gson (already available), assert modid, version and dependency information agree. Catches "the mod declares 4.0.1 but the jar says 4.0.1-SNAPSHOT and clients refuse to join".
-- **Golden NBT corpus**: one compressed NBT dump per TE under `src/test/resources/golden/`, produced once from the current release. This is the only real forward-compatibility test (an old tag must still load after a schema change) without checking in a world. Phase 4.
-- **Absent/unknown keys**: `readFromNBT(new NBTTagCompound())` must not throw and must yield documented defaults; an extra key must be ignored. Two tests per TE, four lines each — this is the cheap half of "property tests".
+- **Golden NBT corpus**: ✅ done (batch 13) — compressed dumps for storage, constructor, treadmill and `ShellRegistryData` under `src/test/resources/golden/`; `GoldenNbtTest` loads each, re-serializes it, and pins absent/unknown-key behavior.
+- **Absent/unknown keys**: ✅ done (batch 13) in `GoldenNbtTest` (defaults for an empty tag, unknown keys ignored).
 
 ### 7.7 What I would not test, and why
 

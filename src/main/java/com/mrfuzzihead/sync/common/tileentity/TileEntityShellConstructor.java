@@ -151,7 +151,7 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
             }
 
             if (!simulate) {
-                this.powReceived = (int) (this.powReceived + (float) pow * Sync.config.getInt("ratioRF"));
+                this.powReceived = (int) (this.powReceived + (float) pow * Sync.config.getSessionInt("ratioRF"));
             }
 
             return pow;

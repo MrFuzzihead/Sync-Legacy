@@ -71,7 +71,7 @@ public class TileEntityTreadmillTest {
         this.previousTreadmillEntityMap = new HashMap<Class<? extends EntityLiving>, Integer>(
             Sync.treadmillEntityHashMap);
         this.config = mock(Config.class);
-        when(this.config.getInt("ratioRF")).thenReturn(100);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(100);
         when(this.config.getSessionInt("shellConstructionPowerRequirement")).thenReturn(48000);
         Sync.config = this.config;
         this.world = mock(World.class);
@@ -624,7 +624,7 @@ public class TileEntityTreadmillTest {
     @Test
     public void rfDistributionPushesToConnectableNeighbours() {
         Sync.hasCoFHCore = true;
-        when(this.config.getInt("ratioRF")).thenReturn(1);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
         Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
 
         TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);
@@ -654,7 +654,7 @@ public class TileEntityTreadmillTest {
     @Test
     public void rfDistributionSkipsTheHandlerAbove() {
         Sync.hasCoFHCore = true;
-        when(this.config.getInt("ratioRF")).thenReturn(1);
+        when(this.config.getSessionInt("ratioRF")).thenReturn(1);
         Sync.treadmillEntityHashMap.put(EntityPig.class, 4);
 
         TileEntityTreadmill treadmill = createTreadmill(10, 64, 10, 0);

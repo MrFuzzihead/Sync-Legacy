@@ -2,8 +2,13 @@ package com.mrfuzzihead.sync.client.integration;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
@@ -12,6 +17,8 @@ import java.util.List;
 
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.passive.EntityPig;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
@@ -23,6 +30,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellConstructor;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;
@@ -31,6 +39,7 @@ import com.mrfuzzihead.sync.common.tileentity.TileEntityTreadmill;
 import ichun.common.core.config.Config;
 import mcp.mobius.waila.api.IWailaConfigHandler;
 import mcp.mobius.waila.api.IWailaDataAccessor;
+import mcp.mobius.waila.api.IWailaRegistrar;
 
 /**
  * Headless tests for the WAILA body text. The provider only reads tile entity state, the config handler and the
@@ -225,6 +234,72 @@ public class WailaShellProviderTest {
         assertEquals(2, emptyTip.size());
         assertEquals("sync.waila.entity: None", emptyTip.get(0));
         assertEquals("sync.waila.powerout: 0PW", emptyTip.get(1));
+    }
+
+    @Test
+    public void constructorBodyShowsNoneForAnEmptyOwner() {
+        when(this.configHandler.getConfig("sync.showowner")).thenReturn(true);
+
+        TileEntityShellConstructor constructor = new TileEntityShellConstructor();
+        when(this.accessor.getTileEntity()).thenReturn(constructor);
+
+        List<String> tip = this.provider.getWailaBody(null, new ArrayList<String>(), this.accessor, this.configHandler);
+
+        assertEquals(1, tip.size());
+        assertEquals("sync.waila.owner: None", tip.get(0));
+    }
+
+    @Test
+    public void storageBodyShowsNoneForAnEmptyOwner() {
+        when(this.configHandler.getConfig("sync.showowner")).thenReturn(true);
+
+        TileEntityShellStorage storage = storage(5, 64, 5);
+        when(this.accessor.getTileEntity()).thenReturn(storage);
+
+        List<String> tip = this.provider.getWailaBody(null, new ArrayList<String>(), this.accessor, this.configHandler);
+
+        assertEquals(1, tip.size());
+        assertEquals("sync.waila.owner: None", tip.get(0));
+    }
+
+    @Test
+    public void treadmillBodyOmitsToggledOffLines() {
+        when(this.configHandler.getConfig("sync.showentity")).thenReturn(false);
+        when(this.configHandler.getConfig("sync.showpower.output")).thenReturn(false);
+
+        TileEntityTreadmill treadmill = new TileEntityTreadmill();
+        treadmill.setWorldObj(mock(World.class));
+        when(this.accessor.getTileEntity()).thenReturn(treadmill);
+
+        List<String> tip = this.provider.getWailaBody(null, new ArrayList<String>(), this.accessor, this.configHandler);
+
+        assertTrue(tip.isEmpty());
+    }
+
+    @Test
+    public void passThroughHooksReturnNullOrPreserveTheirInput() {
+        ItemStack stack = mock(ItemStack.class);
+        NBTTagCompound tag = new NBTTagCompound();
+
+        assertNull(this.provider.getWailaStack(this.accessor, this.configHandler));
+        assertNull(this.provider.getWailaHead(stack, new ArrayList<String>(), this.accessor, this.configHandler));
+        assertNull(this.provider.getWailaTail(stack, new ArrayList<String>(), this.accessor, this.configHandler));
+        assertSame(tag, this.provider.getNBTData(null, new TileEntity(), tag, mock(World.class), 0, 64, 0));
+    }
+
+    @Test
+    public void callbackRegisterHooksTheBlockAndDeclaresEveryConfigOption() {
+        IWailaRegistrar registrar = mock(IWailaRegistrar.class);
+
+        WailaShellProvider.callbackRegister(registrar);
+
+        verify(registrar).registerBodyProvider(any(WailaShellProvider.class), eq(BlockDualVertical.class));
+        verify(registrar).addConfig("Sync", "sync.showowner", "sync.waila.showowner");
+        verify(registrar).addConfig("Sync", "sync.showprogress", "sync.waila.showprogress");
+        verify(registrar).addConfig("Sync", "sync.showentity", "sync.waila.showentity");
+        verify(registrar).addConfig("Sync", "sync.showactive", "sync.waila.showactive");
+        verify(registrar).addConfig("Sync", "sync.showpower.output", "sync.waila.showpower.output");
+        verify(registrar).addConfig("Sync", "sync.showstate", "sync.waila.showstate");
     }
 
     // ------------------------------------------------------------------ everything else
