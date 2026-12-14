@@ -291,8 +291,8 @@ tasks.named<JacocoCoverageVerification>("jacocoTestCoverageVerification") {
         rule {
             element = "PACKAGE"
             includes = listOf(
-                "com.mrfuzzihead.sync.common",
-                "com/mrfuzzihead/sync/common"
+                "com.mrfuzzihead.sync",
+                "com/mrfuzzihead/sync"
             )
             limit {
                 counter = "LINE"

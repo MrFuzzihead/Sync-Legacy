@@ -2,7 +2,7 @@ package com.mrfuzzihead.sync.common.shell;
 
 import net.minecraft.entity.player.EntityPlayer;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 
 public class ShellState implements Comparable<ShellState> {
 

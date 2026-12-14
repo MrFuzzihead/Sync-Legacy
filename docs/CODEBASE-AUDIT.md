@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 18: **99.8 % line / 99.1 % branch**, 916 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 19: **99.8 % line / 98.9 % branch**, 919 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -86,6 +86,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 16 | FEAT-7 radial UX, FEAT-9 destination warnings, PERF-18 particle throttle, REF-22 documented asymmetry, README config/requirements, leftover branch sweep | ✅ complete | `spotlessCheck`, `check` (858 tests), `gameTestServer` (94/94) | 99.4 % line / 98.4 % branch |
 | 17 | PERF-7 radial cache, PERF-13/15/16/17 client model/cache refactors, PIT 1.7.4 task + survivor killing, Sync recipe seam | ✅ complete | `spotlessCheck`, `check` (884 tests), `gameTestServer` (94/94), `pitestAll` (136/142) | 99.7 % line / 98.7 % branch |
 | 18 | FEAT-9 two-step confirmation flow, PERF-11/12 radial hoists + batched home icons, cross-dimension inventory bit-equality test, final branch sweep | ✅ complete | `spotlessCheck`, `check` (916 tests), `gameTestServer` (94/94) | 99.8 % line / 99.1 % branch |
+| 19 | `Sync` moved to the root package `com.mrfuzzihead.sync`, `SyncConstants` for mod id/name, FML default remote-version handshake | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94) | 99.8 % line / 98.9 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -502,6 +503,21 @@ Floors ratcheted: packet 0.98 / 0.95 (global stays 0.99 / 0.98).
 **Verification:** `./gradlew spotlessCheck check` (916 tests) and `./gradlew gameTestServer` (94/94,
 `SYNC_GAMETEST_OK`).
 
+#### Batch 19 — `Sync` relocation, identity constants, release version handshake ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| Package relocation | `Sync` moved from `com.mrfuzzihead.sync.common` to `com.mrfuzzihead.sync`; all imports updated; `SyncLifecycleTest` moved to the matching `com.mrfuzzihead.sync` test package so the package-private lifecycle seams stay encapsulated. | compile + `SyncLifecycleTest` |
+| Identity constants | New `com.mrfuzzihead.sync.SyncConstants` (`MOD_ID = "sync"`, `MOD_NAME = "Sync"`) backs `@Mod`, `@Instance`, the config handler, the logger and the update checker. | `SyncConstantsTest`, `SyncMetadataTest` (annotation, instance and name checks) |
+| Release version handshake | Removed `acceptableRemoteVersions = "*"`: FML's default handshake requires an exact mod-version match, so mismatched clients/servers are rejected at join time once releases are tagged. | `SyncMetadataTest.acceptableRemoteVersionsUsesForgeDefault` |
+| Deferred items confirmed | PERF-11/12/14 remain listed as deferred in this document (PERF-11/12 safe slices and PERF-18 landed earlier); no work was taken on them in this batch. | audit rows + deferred table |
+
+Floors: root package (`com.mrfuzzihead.sync`) rule replaces the old `common` package rule at 0.95 line / 0.97 branch
+(measured 97.0 / 100); global 0.99 / 0.98 unchanged.
+
+**Verification:** `./gradlew spotlessCheck check` (919 tests) and `./gradlew gameTestServer` (94/94,
+`SYNC_GAMETEST_OK`).
+
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
 | Item | Why it was not done |
@@ -531,7 +547,7 @@ Severity: **Critical** = data loss / exploit / crash; **High** = wrong behavior 
 | BUG-12 | Low | ✅ **Fixed (batch 2, completed batch 7)** — `rfPerTick` returns 0 for a non-positive ratio; the `ratioRF` config minimum is now 1 | `TileEntityTreadmill.java:276`, `Sync.java:178-184` |
 | BUG-13 | Low | ✅ **Fixed (batch 7)** — the floor-removal path drops one placer and clears the orphaned top half | `BlockDualVertical.java:413-421` |
 | BUG-14 | Low | ✅ **Fixed (batch 7)** — a same-class partner with a stale link is cleared by `removedByPlayer`/`breakBlock` | `BlockDualVertical.java:413-435` |
-| BUG-15 | Low | ✅ **Fixed (batch 8)** — `acceptableRemoteVersions = "*"`; the wire format is the contract, not the version | `common/Sync.java:65` |
+| BUG-15 | Low | ✅ **Fixed (batch 19)** — `acceptableRemoteVersions` removed entirely; FML's default handshake now requires matching mod versions at join time (the batch-8 `"*"` relaxation was reversed for tagged releases) | `Sync.java` (`@Mod`), `SyncMetadataTest.acceptableRemoteVersionsUsesForgeDefault` |
 
 ### BUG-1 — a world save during a sync destroys the backup body ✅ **FIXED (batch 1)**
 
@@ -655,7 +671,7 @@ It does not corrupt the stream today because iChunUtil frames each packet with a
 - **BUG-12** `powerOutput() / ratioRF` with `ratioRF == 0` (the property minimum is 0) gives `Infinity`, then `(int)` saturates to `Integer.MAX_VALUE` into every adjacent `IEnergyHandler`. Change the minimum to 1 and clamp at the use site.
 - **BUG-13** `onNeighborBlockChange` deletes the bottom half when the block *below* is not an opaque cube (`isOpaqueCube()`), which includes glass, slabs and farmland. The deletion path drops nothing because only `removedByPlayer` drops.
 - **BUG-14** Both `removedByPlayer` and `breakBlock` assume the partner TE is present. A half orphaned by a chunk edit, `/setblock`, or a worldgen mod is never cleaned up.
-- **BUG-15** `acceptableRemoteVersions` is compared with `DefaultArtifactVersion(Tags.VERSION)`. In a tagged build (`4.0.1`) the range matches. In a dev build the version is a git hash (`c80a603-feature-…`), which sorts below `4.0.0`, so two identical dev clients may reject each other. ⚠️ worth a two-machine test; the fix is `"*"` (the wire format, not the version, is what matters) or generating the range from the same token.
+- **BUG-15** `acceptableRemoteVersions` is compared with `DefaultArtifactVersion(Tags.VERSION)`. In a tagged build (`4.0.1`) matching-version clients pass. In a dev build the version is a git hash; matching dev builds share it, so the default exact-match handshake works for both dev and tagged builds. (Batch 8 temporarily set `"*"`; batch 19 removed the attribute again for releases.)
 
 ---
 
@@ -800,7 +816,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 | REF-12 | **De-duplicate the pixel-cube builders** in `ModelPixel` | Four copy-pasted loops, each containing REF-3's dead blocks; ~70 lines removed | ✅ **Done (batch 6)** — `buildPixels(...)`; golden hash unchanged | S/M |
 | REF-13 | **Packet helpers, not a packet base class** — `writePos`/`readPos` helpers only | 10 classes of `writeInt`/`readInt` mirror, but the byte order is load-bearing; moving `PacketZoomCamera.readFrom`'s side effects into `execute` is the real win | ✅ **Done (batch 10 + 15)** — `PacketZoomCamera` decode is pure, and `PacketBuf.writePos`/`readPos` (immutable `Pos`) is used by `PacketShellDeath`, `PacketPlayerEnterStorage`, `PacketZoomCamera`, `PacketSyncRequest`, `PacketShellState`/`PacketShellList`; byte lengths unchanged | M |
 
-**Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. `acceptableRemoteVersions` does not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
+**Hard constraint for any packet refactor:** `writeTo`/`readFrom` field order and types must not change. Matching mod versions do not protect existing worlds, and the discriminator id is the array index in `CommonProxy:62-66`, so appending is safe but reordering or inserting renumbers the protocol (ARCH-7).
 
 ### 4.3 Mechanical cleanup (one batchable commit)
 
@@ -888,7 +904,7 @@ For ARCH-3, the fix is to post a `@Cancelable` event *before* `setPlayerNBT`/`oc
 - **Golden rule for the refactor branch:** do not change any of these without a migration —
   `Sync_TEShellConstructor|Sync_TEShellStorage|Sync_TETreadmill` (`CommonProxy:59-61`), block name `Sync_ShellConstructor`, metadata `0/1/2`, NBT keys in the four TEs, packet field order and discriminator order.
 - The NBT schema is otherwise additive-friendly: no lists of unknown types, no renamed keys, no version tag. Adding one now (an `int` `DataVersion`) is cheap insurance and belongs with ARCH-6.
-- `acceptableRemoteVersions` (BUG-15) is the only join-time gate, and it is unrelated to the wire format, which is unforgiving.
+- FML's default remote-version handshake (BUG-15; `acceptableRemoteVersions` is left unset) is the join-time gate, and it is unrelated to the wire format, which is unforgiving.
 
 ### 5.6 Build, CI, and packaging
 
@@ -1202,7 +1218,7 @@ PIT 1.7.4 on four classes ✅ (batch 17: 136/142 killed, 6 equivalent; `./gradle
 
 | File | LOC | Notes |
 |---|---|---|
-| `common/Sync.java` | 320 | 2 % coverage; ARCH-2/ARCH-1 strings; BUG-15; config declaration plumbing |
+| `Sync.java` (moved from `common/` in batch 19) | 320 | ARCH-2/ARCH-1 strings; config declaration plumbing; `@Mod` identity now from `SyncConstants` |
 | `common/tileentity/TileEntityDualVertical.java` | 497 | Highest-risk file: BUG-1, BUG-5, PERF-5, PERF-6, REF-9; no resync tests |
 | `common/block/BlockDualVertical.java` | 675 | REF-10, REF-16, BUG-6, BUG-13/14, PERF-free but God-class |
 | `common/tileentity/TileEntityTreadmill.java` | 461 | BUG-7, BUG-12, PERF-4, PERF-18 |

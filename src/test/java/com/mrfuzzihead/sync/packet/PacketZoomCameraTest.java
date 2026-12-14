@@ -7,7 +7,7 @@ import static org.mockito.Mockito.mock;
 
 import org.junit.Test;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 

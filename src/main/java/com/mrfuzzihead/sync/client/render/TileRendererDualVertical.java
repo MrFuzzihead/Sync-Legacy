@@ -15,9 +15,9 @@ import net.minecraft.util.ResourceLocation;
 
 import org.lwjgl.opengl.GL11;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.client.model.ModelShellConstructor;
 import com.mrfuzzihead.sync.client.model.ModelShellStorage;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.MorphCompat;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;

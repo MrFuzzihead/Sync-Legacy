@@ -31,7 +31,7 @@ import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;

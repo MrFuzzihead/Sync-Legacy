@@ -17,7 +17,7 @@ import org.apache.logging.log4j.Level;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.UnmodifiableIterator;
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 

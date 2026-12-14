@@ -43,7 +43,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.mojang.authlib.GameProfile;
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;

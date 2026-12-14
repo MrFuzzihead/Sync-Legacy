@@ -18,7 +18,7 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayer;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.CommandSync;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;

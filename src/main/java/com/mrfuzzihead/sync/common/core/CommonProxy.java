@@ -4,8 +4,8 @@ import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.client.core.TickHandlerClient;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.creativetab.CreativeTabSync;
 import com.mrfuzzihead.sync.common.item.ItemSyncBlockPlacer;
@@ -76,7 +76,7 @@ public class CommonProxy {
         // ARCH-7 / DO NOT REORDER: the packet discriminator id written to the wire is the INDEX of
         // each class in this array. Appending a new packet at the end is safe; inserting, removing or
         // reordering any entry renumbers the protocol and breaks compatibility with existing clients
-        // and worlds (acceptableRemoteVersions does not protect them). The order is pinned by
+        // and worlds (matching mod versions do not protect existing worlds). The order is pinned by
         // CommonProxyTest.packetDiscriminatorOrderIsFrozen.
         Sync.channels = ChannelHandler.getChannelHandlers(
             NETWORK_CHANNEL,

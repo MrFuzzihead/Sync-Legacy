@@ -15,7 +15,7 @@ import org.apache.logging.log4j.Level;
 
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.SetMultimap;
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.packet.PacketShellList;
 import com.mrfuzzihead.sync.common.packet.PacketShellState;

@@ -1,4 +1,4 @@
-package com.mrfuzzihead.sync.common;
+package com.mrfuzzihead.sync;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -29,7 +29,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.google.common.collect.UnmodifiableIterator;
-import com.mrfuzzihead.sync.Tags;
 import com.mrfuzzihead.sync.api.SyncAPI;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.core.CommandSync;
@@ -64,17 +63,13 @@ import ichun.common.core.updateChecker.ModVersionChecker;
 import ichun.common.core.updateChecker.ModVersionInfo;
 import ichun.common.iChunUtil;
 
-// acceptableRemoteVersions is deliberately open: Tags.VERSION is a git-hash string in dev builds, so a range keyed
-// to 4.0.x would reject identical dev builds. The wire format, not the version, is the compatibility contract.
 @Mod(
-    modid = "sync",
-    name = "Sync",
+    modid = SyncConstants.MOD_ID,
+    name = SyncConstants.MOD_NAME,
     version = Tags.VERSION,
-    dependencies = "required-after:iChunUtil@[4.0.0,);after:CoFHCore;after:Waila;after:Morph",
-    acceptableRemoteVersions = "*")
+    dependencies = "required-after:iChunUtil@[4.0.0,);after:CoFHCore;after:Waila;after:Morph")
 public class Sync implements IConfigUser {
 
-    public static final String MOD_ID = "sync";
     // The Waila payload is a name resolved at runtime by Waila, so it must stay a literal here. A class literal
     // against the client-only provider would link that class during static initialization and crash a dedicated
     // server that has no Waila installed. SyncMetadataTest pins this exact name.
@@ -82,13 +77,13 @@ public class Sync implements IConfigUser {
     public static final String AE2_DUAL_VERTICAL_PAYLOAD = TileEntityDualVertical.class.getName();
     public static final String AE2_TREADMILL_PAYLOAD = TileEntityTreadmill.class.getName();
 
-    @Instance("sync")
+    @Instance(SyncConstants.MOD_ID)
     public static Sync instance;
     @SidedProxy(
         clientSide = "com.mrfuzzihead.sync.client.core.ClientProxy",
         serverSide = "com.mrfuzzihead.sync.common.core.CommonProxy")
     public static CommonProxy proxy;
-    public static Logger logger = LogManager.getLogger("Sync");
+    public static Logger logger = LogManager.getLogger(SyncConstants.MOD_NAME);
     public static EnumMap<Side, FMLEmbeddedChannel> channels;
     public static CreativeTabs creativeTabSync;
     public static Config config;
@@ -110,7 +105,12 @@ public class Sync implements IConfigUser {
 
     @EventHandler
     public void preLoad(FMLPreInitializationEvent event) {
-        config = ConfigHandler.createConfig(event.getSuggestedConfigurationFile(), "sync", "Sync", logger, instance);
+        config = ConfigHandler.createConfig(
+            event.getSuggestedConfigurationFile(),
+            SyncConstants.MOD_ID,
+            SyncConstants.MOD_NAME,
+            logger,
+            instance);
         config.setCurrentCategory("gameplay", "sync.config.cat.gameplay.name", "sync.config.cat.gameplay.comment");
         config.createIntProperty(
             "shellConstructionPowerRequirement",
@@ -252,7 +252,7 @@ public class Sync implements IConfigUser {
         MinecraftForge.EVENT_BUS.register(handler);
         proxy.initMod();
         // Report the build's own version so the checker never drifts from Tags.VERSION.
-        ModVersionChecker.register_iChunMod(new ModVersionInfo("Sync", "1.7.10", Tags.VERSION, false));
+        ModVersionChecker.register_iChunMod(new ModVersionInfo(SyncConstants.MOD_NAME, "1.7.10", Tags.VERSION, false));
         FMLInterModComms.sendMessage("BackTools", "blacklist", new ItemStack(itemBlockPlacer, 1));
     }
 

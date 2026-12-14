@@ -18,7 +18,7 @@ import org.junit.Test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.SyncConstants;
 
 /**
  * Pins the packaged {@code mcmod.info} against the {@code @Mod} annotation. The source file carries
@@ -39,7 +39,7 @@ public class MetadataTest {
         String modId = stringField(modEntry(), "modid");
 
         assertEquals("sync", modId);
-        assertEquals(Sync.MOD_ID, modId);
+        assertEquals(SyncConstants.MOD_ID, modId);
     }
 
     @Test

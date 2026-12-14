@@ -1,4 +1,4 @@
-package com.mrfuzzihead.sync.common;
+package com.mrfuzzihead.sync;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;

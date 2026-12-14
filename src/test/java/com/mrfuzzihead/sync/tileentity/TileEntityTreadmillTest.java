@@ -50,8 +50,8 @@ import org.mockito.InOrder;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.api.SyncAPI;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;

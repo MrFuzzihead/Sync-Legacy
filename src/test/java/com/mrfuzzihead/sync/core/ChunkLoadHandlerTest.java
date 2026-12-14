@@ -33,7 +33,7 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
 import com.google.common.collect.ImmutableSet;
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.core.ChunkLoadHandler;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;

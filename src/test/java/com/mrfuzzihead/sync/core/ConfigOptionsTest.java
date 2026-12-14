@@ -19,8 +19,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.api.SyncAPI;
-import com.mrfuzzihead.sync.common.Sync;
 
 import ichun.common.core.config.Config;
 

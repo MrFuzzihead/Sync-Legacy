@@ -28,9 +28,9 @@ import net.minecraftforge.event.world.WorldEvent;
 
 import org.apache.logging.log4j.Level;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.client.core.RadialMenuSelection;
 import com.mrfuzzihead.sync.client.core.SyncConfirmation;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketPlayerDeath;
 import com.mrfuzzihead.sync.common.packet.PacketSession;
 import com.mrfuzzihead.sync.common.packet.PacketSyncRequest;

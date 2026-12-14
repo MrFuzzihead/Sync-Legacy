@@ -49,7 +49,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketNBT;
 import com.mrfuzzihead.sync.common.packet.PacketZoomCamera;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;

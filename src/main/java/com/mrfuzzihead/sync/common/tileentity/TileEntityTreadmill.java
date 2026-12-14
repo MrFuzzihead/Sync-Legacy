@@ -24,8 +24,8 @@ import net.minecraft.util.MathHelper;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.api.SyncAPI;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.block.BlockDualVertical;
 
 import cofh.api.energy.IEnergyHandler;

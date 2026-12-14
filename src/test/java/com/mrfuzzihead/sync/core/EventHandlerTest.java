@@ -59,9 +59,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.client.core.SyncConfirmation;
 import com.mrfuzzihead.sync.client.core.TickHandlerClient;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.CommonProxy;
 import com.mrfuzzihead.sync.common.core.EventHandler;
 import com.mrfuzzihead.sync.common.core.ServerTaskQueue;

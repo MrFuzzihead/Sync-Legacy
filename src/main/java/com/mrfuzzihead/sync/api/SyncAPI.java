@@ -6,7 +6,7 @@ import java.util.Map;
 import net.minecraft.entity.EntityLiving;
 import net.minecraft.entity.player.EntityPlayer;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 
 /**
  * Programmatic extension point for Sync.

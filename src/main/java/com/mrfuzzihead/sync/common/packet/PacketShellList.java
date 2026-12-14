@@ -6,7 +6,7 @@ import java.util.List;
 
 import net.minecraft.entity.player.EntityPlayer;
 
-import com.mrfuzzihead.sync.common.Sync;
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.common.shell.ShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
 

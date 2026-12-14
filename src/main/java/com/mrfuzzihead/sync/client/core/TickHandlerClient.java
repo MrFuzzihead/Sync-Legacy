@@ -28,10 +28,10 @@ import net.minecraftforge.client.MinecraftForgeClient;
 import org.lwjgl.input.Mouse;
 import org.lwjgl.opengl.GL11;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.client.model.ModelShellConstructor;
 import com.mrfuzzihead.sync.client.render.RenderShellDestruction;
 import com.mrfuzzihead.sync.client.render.TileRendererDualVertical;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.packet.PacketUpdatePlayerOnZoomFinish;
 import com.mrfuzzihead.sync.common.shell.ShellState;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityShellStorage;

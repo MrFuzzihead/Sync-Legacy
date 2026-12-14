@@ -33,8 +33,9 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
+import com.mrfuzzihead.sync.Sync;
+import com.mrfuzzihead.sync.SyncConstants;
 import com.mrfuzzihead.sync.api.SyncAPI;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.MorphCompat;
 
 import cpw.mods.fml.common.Mod;
@@ -66,7 +67,7 @@ public class SyncMetadataTest {
 
         assertNotNull("@Mod must be present on Sync", mod);
         assertEquals("sync", mod.modid());
-        assertEquals(Sync.MOD_ID, mod.modid());
+        assertEquals(SyncConstants.MOD_ID, mod.modid());
     }
 
     @Test
@@ -76,18 +77,32 @@ public class SyncMetadataTest {
 
         assertNotNull("@Instance must be present on Sync.instance", instanceAnnotation);
         assertEquals("sync", instanceAnnotation.value());
-        assertEquals(Sync.MOD_ID, instanceAnnotation.value());
+        assertEquals(SyncConstants.MOD_ID, instanceAnnotation.value());
     }
 
     @Test
-    public void acceptableRemoteVersionsIsOpen() {
+    public void modNameComesFromTheConstantsFile() {
+        Mod mod = Sync.class.getAnnotation(Mod.class);
+
+        assertNotNull("@Mod must be present on Sync", mod);
+        assertEquals(SyncConstants.MOD_NAME, mod.name());
+        assertEquals("Sync", SyncConstants.MOD_NAME);
+        assertEquals("sync", SyncConstants.MOD_ID);
+    }
+
+    @Test
+    public void acceptableRemoteVersionsUsesForgeDefault() throws IOException {
         Mod mod = Sync.class.getAnnotation(Mod.class);
 
         assertNotNull("@Mod must be present on Sync", mod);
         assertEquals(
-            "acceptableRemoteVersions must stay open: dev builds use git-hash versions, so any range rejects them",
-            "*",
+            "releases rely on FML's default handshake, which requires an exact mod version match",
+            "",
             mod.acceptableRemoteVersions());
+        String source = readSource("src/main/java/com/mrfuzzihead/sync/Sync.java");
+        assertFalse(
+            "acceptableRemoteVersions must stay unset so mismatched clients/servers are rejected at join time",
+            source.contains("acceptableRemoteVersions"));
     }
 
     @Test
@@ -229,11 +244,11 @@ public class SyncMetadataTest {
 
     @Test
     public void updateCheckerReportsTheBuildVersion() throws IOException {
-        String source = readSource("src/main/java/com/mrfuzzihead/sync/common/Sync.java");
+        String source = readSource("src/main/java/com/mrfuzzihead/sync/Sync.java");
 
         assertTrue(
             "the update checker must report Tags.VERSION",
-            source.contains("new ModVersionInfo(\"Sync\", \"1.7.10\", Tags.VERSION, false)"));
+            source.contains("new ModVersionInfo(SyncConstants.MOD_NAME, \"1.7.10\", Tags.VERSION, false)"));
         assertFalse("Sync must not hardcode the release version", source.contains("\"4.0.1\""));
     }
 

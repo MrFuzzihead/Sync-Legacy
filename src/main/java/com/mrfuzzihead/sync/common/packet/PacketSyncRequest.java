@@ -10,8 +10,8 @@ import net.minecraft.world.chunk.IChunkProvider;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.MinecraftForge;
 
+import com.mrfuzzihead.sync.Sync;
 import com.mrfuzzihead.sync.api.SyncStartEvent;
-import com.mrfuzzihead.sync.common.Sync;
 import com.mrfuzzihead.sync.common.core.ServerTaskQueue;
 import com.mrfuzzihead.sync.common.shell.ShellHandler;
 import com.mrfuzzihead.sync.common.tileentity.TileEntityDualVertical;
