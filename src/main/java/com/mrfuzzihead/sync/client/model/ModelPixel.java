@@ -17,12 +17,20 @@ public class ModelPixel extends ModelBase {
     public ModelRenderer[] modelLimbMirrored = new ModelRenderer[192];
 
     public ModelPixel() {
-        int sizeX = 8;
-        int sizeY = 8;
-        int sizeZ = 8;
         this.textureWidth = 48;
         this.textureHeight = 24;
+        this.buildPixels(8, 8, 8, this.modelHead, false);
+        this.buildPixels(8, 12, 4, this.modelBody, false);
+        this.buildPixels(4, 12, 4, this.modelLimb, false);
+        this.buildPixels(4, 12, 4, this.modelLimbMirrored, true);
+    }
 
+    /**
+     * Fills {@code out} with one cube per voxel on the surface of a {@code sizeX * sizeY * sizeZ} box. The texture
+     * coordinate logic is shared by every pixel cloud; only the dimensions, the target array and the mirror flag
+     * differ.
+     */
+    private void buildPixels(int sizeX, int sizeY, int sizeZ, ModelRenderer[] out, boolean mirror) {
         for (int i = 0; i < sizeX; i++) {
             for (int j = 0; j < sizeY; j++) {
                 for (int k = 0; k < sizeZ; k++) {
@@ -34,70 +42,11 @@ public class ModelPixel extends ModelBase {
                                     : (k > 0 && i < sizeX / 2 ? sizeX + sizeZ + sizeX + sizeZ - 3 - k
                                         : sizeX - 1 + k)));
                         ModelRenderer pixel = new ModelRenderer(this, x, sizeZ + sizeY - j - 2);
-                        this.modelHead[i + j * sizeX + k * sizeY * sizeX] = pixel;
-                        pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
-                    }
-                }
-            }
-        }
+                        if (mirror) {
+                            pixel.mirror = true;
+                        }
 
-        int var10 = 8;
-        int var12 = 12;
-        int var14 = 4;
-
-        for (int i = 0; i < var10; i++) {
-            for (int j = 0; j < var12; j++) {
-                for (int kx = 0; kx < var14; kx++) {
-                    if (i == 0 || i == var10 - 1 || j == 0 || j == var12 - 1 || kx == 0 || kx == var14 - 1) {
-                        int x = j == var12 - 1 && i != 0 && i != var10 - 1 && kx != 0 && kx != var14 - 1
-                            ? var10 + var14 + i
-                            : (kx == 0 ? var10 + var14 + var10 + var14 + i - 3
-                                : (kx == var14 - 1 ? var10 + var14 + i - 1
-                                    : (kx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kx
-                                        : var10 - 1 + kx)));
-                        ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
-                        this.modelBody[i + j * var10 + kx * var12 * var10] = pixel;
-                        pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
-                    }
-                }
-            }
-        }
-
-        var10 = 4;
-        var12 = 12;
-        var14 = 4;
-
-        for (int i = 0; i < var10; i++) {
-            for (int j = 0; j < var12; j++) {
-                for (int kxx = 0; kxx < var14; kxx++) {
-                    if (i == 0 || i == var10 - 1 || j == 0 || j == var12 - 1 || kxx == 0 || kxx == var14 - 1) {
-                        int x = j == var12 - 1 && i != 0 && i != var10 - 1 && kxx != 0 && kxx != var14 - 1
-                            ? var10 + var14 + i
-                            : (kxx == 0 ? var10 + var14 + var10 + var14 + i - 3
-                                : (kxx == var14 - 1 ? var10 + var14 + i - 1
-                                    : (kxx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kxx
-                                        : var10 - 1 + kxx)));
-                        ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
-                        this.modelLimb[i + j * var10 + kxx * var12 * var10] = pixel;
-                        pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
-                    }
-                }
-            }
-        }
-
-        for (int i = 0; i < var10; i++) {
-            for (int j = 0; j < var12; j++) {
-                for (int kxxx = 0; kxxx < var14; kxxx++) {
-                    if (i == 0 || i == var10 - 1 || j == 0 || j == var12 - 1 || kxxx == 0 || kxxx == var14 - 1) {
-                        int x = j == var12 - 1 && i != 0 && i != var10 - 1 && kxxx != 0 && kxxx != var14 - 1
-                            ? var10 + var14 + i
-                            : (kxxx == 0 ? var10 + var14 + var10 + var14 + i - 3
-                                : (kxxx == var14 - 1 ? var10 + var14 + i - 1
-                                    : (kxxx > 0 && i < var10 / 2 ? var10 + var14 + var10 + var14 - 3 - kxxx
-                                        : var10 - 1 + kxxx)));
-                        ModelRenderer pixel = new ModelRenderer(this, x, var14 + var12 - j - 2);
-                        pixel.mirror = true;
-                        this.modelLimbMirrored[i + j * var10 + kxxx * var12 * var10] = pixel;
+                        out[i + j * sizeX + k * sizeY * sizeX] = pixel;
                         pixel.addBox(-0.5F, -0.5F, -0.5F, 1, 1, 1);
                     }
                 }
