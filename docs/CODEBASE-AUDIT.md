@@ -595,7 +595,7 @@ The following were checked and are **not** dead, so nobody deletes them: `Telepo
 - **REF-15** `markPairForUpdate()` for the ~10 duplicated `markBlockForUpdate(x,y,z)` + `markBlockForUpdate(x,y+1,z)` pairs, and `notifyBlockUpdate()` for the 8 `func_147453_f` calls. — ✅ **done (batch 6)**.
 - **REF-16** Kill the decompiler residue in `BlockDualVertical.breakBlock` — `EnumMap var28`, `PacketShellDeath var29`, `double var30/31/32`, `var10000/var10001/var10005…` (`:528-566`). — ✅ **done (batch 3)**.
 - **REF-17** Metadata magic numbers `0/1/2` → `BlockDualVertical.META_*` constants; used in four places (`createTileEntity`, `ItemSyncBlockPlacer`, `RenderBlockPlacerItem`, `getPickBlock`). Values must not change. — ✅ **done (batch 5)**.
-- **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`. — ✅ **partly done (batch 5)**: the first two; the map retype needs `TileEntityTreadmill` and `Class<?>[]` does not compile against the varargs signature.
+- **REF-18** Raw types → generics: `ShellState implements Comparable<ShellState>`, `ImmutableSet<ChunkCoordIntPair>`, `Map<Class<? extends EntityLiving>, Integer>`, `Class<?>[]` in `CommonProxy`. — ✅ **done (batch 5 + 7)**: the first three; `Class<?>[]` is impossible against the `Class<? extends AbstractPacket>...` varargs signature, so that one stays as-is by necessity.
 - **REF-19** `TileEntityTreadmill.sendRFEnergyToNearbyDevices` is `private`; make it package-private for tests. — ✅ **done (batch 2)**.
 
 ### 4.4 Naming and structure
