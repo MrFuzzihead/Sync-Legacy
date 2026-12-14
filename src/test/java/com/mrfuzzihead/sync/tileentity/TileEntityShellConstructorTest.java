@@ -137,6 +137,26 @@ public class TileEntityShellConstructorTest {
     }
 
     @Test
+    public void descriptionTagCarriesTheConstructionFieldsAndNoInventory() {
+        TileEntityShellConstructor tile = createTile(0, 64, 0);
+        tile.constructionProgress = 123.5F;
+        tile.doorOpen = true;
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+
+        NBTTagCompound tag = descriptionTag(tile);
+
+        assertEquals(123.5F, tag.getFloat("constructionProgress"), 0.0F);
+        assertTrue(tag.getBoolean("doorOpen"));
+        assertFalse("a constructor has no player to render", tag.hasKey("playerNBT"));
+    }
+
+    private static NBTTagCompound descriptionTag(TileEntityDualVertical tile) {
+        return tile.createDescriptionTag();
+    }
+
+    @Test
     public void resetClearsConstructionProgress() {
         TileEntityShellConstructor tile = createTile(0, 64, 0);
         tile.constructionProgress = 60.0F;

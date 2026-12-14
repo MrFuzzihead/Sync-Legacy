@@ -375,6 +375,33 @@ public final class ServerGameTests {
             check("inventory survives a save taken during the sync window", "survives".equals(marker));
         }
 
+        // The description packet is a slim tag: it must not ship the stored inventory unless the storage is syncing,
+        // but it still has to carry everything the client needs to rebuild and render the tile entity.
+        NBTTagCompound description = storage.createDescriptionTag();
+        check("description tag omits the stored inventory", !description.hasKey("playerNBT"));
+        check("description tag keeps the owner", "GameTestPlayer".equals(description.getString("playerName")));
+        check("description tag keeps the block coordinates", description.getInteger("x") == x);
+        TileEntity fromDescription = TileEntity.createAndLoadEntity(description);
+        check(
+            "the client can rebuild the shell from the description tag",
+            fromDescription instanceof TileEntityShellStorage);
+        if (fromDescription instanceof TileEntityShellStorage) {
+            TileEntityShellStorage copy = (TileEntityShellStorage) fromDescription;
+            check("the description rebuild keeps the owner", "GameTestPlayer".equals(copy.getPlayerName()));
+            check(
+                "the description rebuild has no stored inventory",
+                copy.getPlayerNBT()
+                    .hasNoTags());
+        }
+
+        storage.syncing = true;
+        NBTTagCompound syncingDescription = storage.createDescriptionTag();
+        check(
+            "a syncing description carries the inventory for the entering-player animation",
+            syncingDescription.hasKey("playerNBT") && "survives".equals(
+                syncingDescription.getCompoundTag("playerNBT")
+                    .getString("GameTestMarker")));
+
         // Remove the tile entity before the block so breakBlock's shell-drop path cannot run for a fake player.
         world.removeTileEntity(x, TEST_Y, z);
         world.setBlockToAir(x, TEST_Y, z);

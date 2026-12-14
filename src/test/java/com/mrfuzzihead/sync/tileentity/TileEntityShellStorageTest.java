@@ -179,6 +179,47 @@ public class TileEntityShellStorageTest {
     }
 
     @Test
+    public void descriptionTagOmitsTheInventoryWhenNotSyncing() {
+        TileEntityShellStorage tile = createTile(4, 64, 4);
+        tile.occupied = true;
+        tile.syncing = false;
+        tile.hasPower = false;
+        tile.occupationTime = 9;
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+
+        NBTTagCompound tag = descriptionTag(tile);
+
+        assertFalse("an idle storage must not ship the stored inventory", tag.hasKey("playerNBT"));
+        assertTrue(tag.getBoolean("occupied"));
+        assertFalse(tag.getBoolean("syncing"));
+        assertFalse(tag.getBoolean("hasPower"));
+        assertEquals(9, tag.getInteger("occupationTime"));
+    }
+
+    @Test
+    public void descriptionTagCarriesTheInventoryWhileSyncing() {
+        TileEntityShellStorage tile = createTile(4, 64, 4);
+        tile.syncing = true;
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+
+        NBTTagCompound tag = descriptionTag(tile);
+
+        assertTrue("the entering-player animation renders this snapshot", tag.hasKey("playerNBT"));
+        assertEquals(
+            "kept",
+            tag.getCompoundTag("playerNBT")
+                .getString("Inventory"));
+    }
+
+    private static NBTTagCompound descriptionTag(TileEntityDualVertical tile) {
+        return tile.createDescriptionTag();
+    }
+
+    @Test
     public void resetClearsTransientState() {
         TileEntityShellStorage tile = createTile(0, 64, 0);
         tile.occupied = true;

@@ -338,6 +338,83 @@ public class TileEntityDualVerticalTest {
     }
 
     @Test
+    public void descriptionTagOmitsPlayerNbtAndKeepsTheRenderedFields() {
+        TestDualVertical tile = createTile(3, 64, -5);
+        tile.setPlayerName("Alice");
+        tile.setName("Home");
+        tile.top = true;
+        tile.face = 2;
+        tile.vacating = true;
+        tile.isHomeUnit = true;
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+
+        NBTTagCompound tag = descriptionTag(tile);
+
+        assertFalse("the description tag must not ship the stored inventory", tag.hasKey("playerNBT"));
+        assertEquals("Alice", tag.getString("playerName"));
+        assertEquals("Home", tag.getString("name"));
+        assertTrue(tag.getBoolean("top"));
+        assertEquals(2, tag.getInteger("face"));
+        assertTrue(tag.getBoolean("vacating"));
+        assertTrue(tag.getBoolean("isHomeUnit"));
+    }
+
+    @Test
+    public void descriptionTagKeepsTheBaseKeysTheClientRebuildsFrom() {
+        TestDualVertical tile = createTile(3, 64, -5);
+
+        NBTTagCompound tag = descriptionTag(tile);
+
+        // TileEntity.readFromNBT restores x/y/z and createAndLoadEntity needs the id, so the slim tag cannot drop them.
+        assertEquals(3, tag.getInteger("x"));
+        assertEquals(64, tag.getInteger("y"));
+        assertEquals(-5, tag.getInteger("z"));
+        assertEquals("Sync_TestDualVertical", tag.getString("id"));
+    }
+
+    @Test
+    public void descriptionTagDecodesWithoutAnInventory() {
+        TestDualVertical source = createTile(3, 64, -5);
+        source.setPlayerName("Alice");
+
+        TestDualVertical decoded = new TestDualVertical();
+        decoded.readFromNBT(descriptionTag(source));
+
+        assertEquals("Alice", decoded.getPlayerName());
+        assertTrue(
+            "the client must end up with an empty inventory, not a stale one",
+            decoded.getPlayerNBT()
+                .hasNoTags());
+        assertEquals("the coordinates come back from the base keys", 3, decoded.xCoord);
+        assertEquals(64, decoded.yCoord);
+        assertEquals(-5, decoded.zCoord);
+    }
+
+    @Test
+    public void diskTagKeepsTheInventoryWhileTheDescriptionTagDropsIt() {
+        TestDualVertical tile = createTile(0, 64, 0);
+        NBTTagCompound playerNbt = new NBTTagCompound();
+        playerNbt.setString("Inventory", "kept");
+        tile.setPlayerNBT(playerNbt);
+
+        NBTTagCompound disk = new NBTTagCompound();
+        tile.writeToNBT(disk);
+
+        assertEquals(
+            "a save must still persist the stored inventory",
+            "kept",
+            disk.getCompoundTag("playerNBT")
+                .getString("Inventory"));
+        assertFalse(descriptionTag(tile).hasKey("playerNBT"));
+    }
+
+    private static NBTTagCompound descriptionTag(TileEntityDualVertical tile) {
+        return tile.createDescriptionTag();
+    }
+
+    @Test
     public void getBuildProgressIsZeroWithoutPlayerAndConfigValueOtherwise() {
         TestDualVertical tile = createTile(0, 0, 0);
 

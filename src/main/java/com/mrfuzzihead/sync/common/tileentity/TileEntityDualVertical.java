@@ -381,22 +381,61 @@ public abstract class TileEntityDualVertical extends TileEntity implements IEner
         this.readFromNBT(pkt.func_148857_g());
     }
 
+    /**
+     * Description packets carry only the fields the client renders, which keeps a state flip small. The stored player
+     * tag is several KB and is only shipped when a subclass says the client actually needs it.
+     */
     public Packet getDescriptionPacket() {
-        NBTTagCompound tag = new NBTTagCompound();
-        this.writeToNBT(tag);
-        return new S35PacketUpdateTileEntity(this.xCoord, this.yCoord, this.zCoord, 0, tag);
+        return new S35PacketUpdateTileEntity(this.xCoord, this.yCoord, this.zCoord, 0, this.createDescriptionTag());
     }
 
-    public void writeToNBT(NBTTagCompound tag) {
+    /**
+     * Builds the payload of the description packet. Split out so the slim tag can be asserted without going through
+     * the packet class, whose getter name differs between the compile and dev-run mappings.
+     */
+    public NBTTagCompound createDescriptionTag() {
+        NBTTagCompound tag = new NBTTagCompound();
+        // The client rebuilds the tile entity from this tag and TileEntity.readFromNBT() restores its coordinates and
+        // id from it, so those base keys must stay in the description payload even though the rest is slimmed down.
         super.writeToNBT(tag);
+        this.writeSyncedData(tag);
+        if (this.needsPlayerNbtOnClient()) {
+            tag.setTag("playerNBT", this.playerNBT);
+        }
+
+        return tag;
+    }
+
+    /**
+     * Writes the fields the client needs to render this unit. Subclasses extend this for their own synced fields; the
+     * key names and types are shared with {@link #writeToNBT(NBTTagCompound)}, so the disk tag stays readable.
+     */
+    protected void writeSyncedData(NBTTagCompound tag) {
         tag.setBoolean("top", this.top);
         tag.setInteger("face", this.face);
         tag.setBoolean("vacating", this.vacating);
         tag.setBoolean("isHomeUnit", this.isHomeUnit);
         tag.setString("playerName", this.playerName);
         tag.setString("name", this.name);
-        tag.setTag("playerNBT", this.playerNBT);
         tag.setInteger("rfIntake", this.rfIntake);
+    }
+
+    /**
+     * Whether the description packet has to ship the stored player tag. Only a storage that is already syncing does,
+     * because the entering-player animation renders that snapshot's equipment; everything else renders from fields.
+     */
+    protected boolean needsPlayerNbtOnClient() {
+        return false;
+    }
+
+    /**
+     * Disk serializer. It must stay complete: an autosave can land at any point, including while a player is being
+     * saved, so this always writes the real owner and inventory.
+     */
+    public void writeToNBT(NBTTagCompound tag) {
+        super.writeToNBT(tag);
+        this.writeSyncedData(tag);
+        tag.setTag("playerNBT", this.playerNBT);
     }
 
     public void readFromNBT(NBTTagCompound tag) {

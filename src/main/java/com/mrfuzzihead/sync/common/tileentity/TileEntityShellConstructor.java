@@ -117,8 +117,8 @@ public class TileEntityShellConstructor extends TileEntityDualVertical implement
     }
 
     @Override
-    public void writeToNBT(NBTTagCompound tag) {
-        super.writeToNBT(tag);
+    protected void writeSyncedData(NBTTagCompound tag) {
+        super.writeSyncedData(tag);
         tag.setFloat("constructionProgress", this.constructionProgress);
         tag.setBoolean("doorOpen", this.doorOpen);
     }

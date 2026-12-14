@@ -167,12 +167,21 @@ public class TileEntityShellStorage extends TileEntityDualVertical {
     }
 
     @Override
-    public void writeToNBT(NBTTagCompound tag) {
-        super.writeToNBT(tag);
+    protected void writeSyncedData(NBTTagCompound tag) {
+        super.writeSyncedData(tag);
         tag.setBoolean("occupied", this.occupied);
         tag.setBoolean("syncing", this.syncing);
         tag.setBoolean("hasPower", this.hasPower);
         tag.setInteger("occupationTime", this.occupationTime);
+    }
+
+    /**
+     * The entering-player animation renders the restored snapshot's held item and armour, so the client needs the
+     * player tag while syncing. Once the sync ends the tag is dropped from the description packet again.
+     */
+    @Override
+    protected boolean needsPlayerNbtOnClient() {
+        return this.syncing;
     }
 
     @Override

@@ -277,8 +277,11 @@ tasks.register("gameTestVerify") {
             )
         }
 
-        // FML also writes fml-junk-earlystartup.log and may leave rotated logs behind, so scan every *.log.
-        val logFiles = logDir.listFiles { file -> file.isFile && file.name.endsWith(".log") }
+        // Scan only the logs the current run writes. FML rotates the previous run into fml-server-N.log on the next
+        // start, so scanning every *.log would fail the build on a stale SYNC_GAMETEST_FAILED left by an earlier run.
+        val logFiles = logDir.listFiles { file ->
+            file.isFile && (file.name == "latest.log" || file.name.endsWith("-latest.log"))
+        }
             ?.sortedBy { it.name }
             ?: emptyList()
 

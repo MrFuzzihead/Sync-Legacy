@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batches 1–5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 5: **72.0 % line / 56.1 % branch**, 379 unit tests, 56 in-game checks. Batch 6 in progress: 390 unit tests, 63 in-game checks. |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -73,7 +73,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 3 | BUG-3, REF-1, REF-2, REF-3, REF-4, REF-5, REF-6, REF-16, REF-23 | ✅ complete | `spotlessCheck`, `check`, 335 tests | 64.6 % line / 49.6 % branch |
 | 4 | Resync/storage state-machine unit tests, harness upgrade (property-driven floors, per-package rules, `gameTestVerify`, timeout, artifacts), lang/metadata tests, in-game save-window checks | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (49/49) | 70.6 % line / 54.3 % branch; 362 unit tests |
 | 5 | PERF-4, PERF-5, REF-17, REF-18, client-handler coverage, equip-preview coverage moved in-game | ✅ complete | `spotlessCheck`, `check`, `gameTestServer` (56/56) | 72.0 % line / 56.1 % branch; 379 unit tests |
-| 6 | PERF-6, REF-7, REF-9…REF-15, REF-20…REF-22; block death-path coverage; gameTest step queue | planned | — | — |
+| 6 | M1 PERF-6 ✅ · M2 REF-7/REF-12 · M3 REF-9 · M4 REF-14/15 · M5 block coverage · M6 gameTest step queue | in progress (M1 complete) | `spotlessCheck`, `check`, `gameTestServer` (63/63) | 72.0 % line / 56.1 % branch; 390 unit tests |
 
 
 ### Batch 1 — what actually changed
@@ -162,6 +162,32 @@ The queue adds at most one tick of latency to a sync request, which the client's
 **Deliberately deferred in this batch:** `REF-7` (model extraction), `REF-12` (pixel-builder dedupe) and `REF-20…REF-22`
 (renames) have no automated way to prove visual equivalence today; `REF-9/REF-10` are L-sized structural changes;
 `PERF-6` needs the description-packet split and belongs with them. They are batch 6.
+
+### Batch 6 — milestone log
+
+| Milestone | State | Verification |
+|---|---|---|
+| M1 — PERF-6 description-packet split | ✅ complete | `check` (390 tests), `gameTestServer` 63/63 |
+| M2 — REF-7/REF-12 model extraction with golden equivalence | in progress | golden oracle committed; refactor not started |
+| M3 — REF-9 resync sequence naming | pending | — |
+| M4 — REF-14/REF-15 facing/block-update helpers | pending | — |
+| M5 — block death-path coverage | pending | — |
+| M6 — in-game tick step runner | pending | — |
+
+#### M1 — description-packet split (PERF-6) ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| Slim description tag | `getDescriptionPacket()` now builds a `createDescriptionTag()` payload from `writeSyncedData()` (top, face, vacating, isHomeUnit, playerName, name, rfIntake plus subclass fields) and only adds `playerNBT` when `needsPlayerNbtOnClient()` is true. `writeToNBT` still writes the full tag for disk. | 4 base tests, 1 constructor test, 2 storage tests |
+| Syncing exception | `TileEntityShellStorage.needsPlayerNbtOnClient()` returns `syncing`, because the entering-player animation renders the restored snapshot's held item and armour from it. An idle storage ships no inventory; a syncing one does. | `descriptionTagCarriesTheInventoryWhileSyncing` |
+| Base keys kept | The slim tag still includes `id` and `x/y/z`, because the client rebuilds the tile entity with `TileEntity.createAndLoadEntity` and `readFromNBT` restores its coordinates from them. | `descriptionTagKeepsTheBaseKeysTheClientRebuildsFrom`, in-game reload check |
+| Mapping-safe accessor | The payload is exposed as `public NBTTagCompound createDescriptionTag()`; tests no longer cast the packet and call `func_148857_g`, whose name differs between the compile classpath and the dev-server runtime mapping (a `NoSuchMethodError` in the first game run). | 63/63 in-game checks |
+| Harness fix | `gameTestVerify` now scans only the current run's `latest.log` and `*-latest.log`; FML rotates the previous run into `fml-server-N.log`, which previously failed the build on a stale `SYNC_GAMETEST_FAILED`. | `gameTestServer` green twice in a row |
+
+**Correction found during M1:** the first slim-tag implementation dropped `super.writeToNBT`, which silently removed `x/y/z` and `id`;
+the client would have rebuilt every shell at (0,0,0) and `createAndLoadEntity` would have failed. The unit and in-game
+checks now pin those keys explicitly.
+
 
 ---
 
@@ -391,7 +417,7 @@ Measured baseline: none (no profiler run). Every item states its cost model so i
 | PERF-3 | Chunk ticket requested *before* the `allowChunkLoading` check, then defeated by reflection | `ChunkLoadHandler.java:72-108` | ✅ **Fixed (batch 2)** — early return, reflection deleted |
 | PERF-4 | Treadmill runs an entity AABB query every tick, unconditionally | `TileEntityTreadmill.java:149-159` | ✅ **Fixed (batch 5)** — idle scans every 4th tick |
 | PERF-5 | `powerAmount()` does 8 TE lookups and is called 3–5× per tick per unit | `TileEntityDualVertical.java:307-321` | ✅ **Fixed (batch 5)** — neighbour lookup cached per world tick |
-| PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | Several KB per state flip to every tracking client |
+| PERF-6 | Description packets ship the entire player NBT (inventory, armor, ender chest, ForgeData) | `TileEntityDualVertical.java:337-341, 351` | ✅ **Fixed (batch 6, M1)** — slim tag; `playerNBT` only while syncing |
 | PERF-7 | Radial menu copies and sorts the whole shell list every frame | `TickHandlerClient.java:321-322` | 60–200 sorts/s while open, on top of PERF-1 |
 | PERF-8 | `updatePlayerOfShells` fans out one packet per shell and re-parses the whole inventory for each | `ShellHandler.java:58-89`, `TileEntityDualVertical.java:383` | 50 shells ≈ 400 TE lookups + 2,000 item deserializations per login |
 | PERF-9 | Storage polls redstone and power every tick even when empty and unowned | `TileEntityShellStorage.java:106-150` | ~40 world lookups/tick per decorative unit |
