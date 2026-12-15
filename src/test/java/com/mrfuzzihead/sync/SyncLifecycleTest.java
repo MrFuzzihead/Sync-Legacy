@@ -527,6 +527,32 @@ public class SyncLifecycleTest {
     }
 
     @Test
+    public void loadDetectsPresentOptionalMods() throws Exception {
+        CommonProxy proxy = mock(CommonProxy.class);
+        Sync.proxy = proxy;
+        Sync.treadmillEntityHashMap.clear();
+
+        FMLCommonHandler fmlInstance = mock(FMLCommonHandler.class);
+        when(fmlInstance.getEffectiveSide()).thenReturn(Side.SERVER);
+        try (MockedStatic<ForgeChunkManager> chunkManager = Mockito.mockStatic(ForgeChunkManager.class);
+            MockedStatic<Loader> loader = Mockito.mockStatic(Loader.class);
+            MockedStatic<FMLInterModComms> imc = Mockito.mockStatic(FMLInterModComms.class);
+            MockedStatic<FMLCommonHandler> fml = Mockito.mockStatic(FMLCommonHandler.class)) {
+            fml.when(FMLCommonHandler::instance)
+                .thenReturn(fmlInstance);
+            loader.when(() -> Loader.isModLoaded("Morph"))
+                .thenReturn(true);
+            loader.when(() -> Loader.isModLoaded("CoFHCore"))
+                .thenReturn(true);
+
+            new Sync().load(null);
+
+            assertTrue(Sync.hasMorphMod);
+            assertTrue(Sync.hasCoFHCore);
+        }
+    }
+
+    @Test
     public void loadRegistersClientKeyBindsAfterPreInitialization() throws Exception {
         CommonProxy proxy = mock(CommonProxy.class);
         Sync.proxy = proxy;

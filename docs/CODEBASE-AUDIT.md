@@ -7,7 +7,7 @@
 | **Target** | Minecraft 1.7.10, Forge 10.13.4.1614, GTNH RetroFuturaGradle, Java 8 bytecode via Jabel |
 | **Production size** | 7,210 LOC / 39 files (client 3,004 LOG / 13 files; common+api 4,206 LOC / 26 files) |
 | **Test size** | 5,725 LOC / 26 classes / 256 `@Test` methods + 584 LOC in-game test mod |
-| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 21: **99.8 % line / 99.1 % branch**, 922 unit tests, 94 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
+| **Baseline (pre-implementation)** | `./gradlew test jacocoTestReport` → **BUILD SUCCESSFUL**; **60.0 % line / 44.0 % branch**, 256 tests. After batch 22: **99.8 % line / 99.1 % branch**, 928 unit tests, 97 in-game checks (4 tick-driven scenarios); PIT 1.7.4 on four classes kills 136/142 mutants (6 equivalent). |
 | **Audit date** | 2025-12-13 |
 
 ### How this audit was produced
@@ -89,6 +89,7 @@ floor + checkstyle). Baseline before any change: **256 tests, 60.0 % line / 44.0
 | 19 | `Sync` moved to the root package `com.mrfuzzihead.sync`, `Constants` for mod id/name, FML default remote-version handshake | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94) | 99.8 % line / 98.9 % branch |
 | 20 | README overhaul with badges, `Constants` moved to `common`, LGPL-3.0 jar packaging audit | ✅ complete | `spotlessCheck`, `check` (919 tests), `gameTestServer` (94/94), jar contents verified | 99.8 % line / 99.1 % branch |
 | 21 | Client runtime fixes: FML dependency metadata/load-order crash, keybind registration phase, legacy skin download removal | ✅ complete | `spotlessCheck`, `check` (922 tests), `gameTestServer` (94/94), manual `runClient` smoke | 99.8 % line / 99.1 % branch |
+| 22 | Shell-frame Z-fighting fix (keep backface culling), optional-mod integration tests with real Morph/CoFH/WAILA jars | ✅ complete | `spotlessCheck`, `check` (928 tests), `gameTestServer` (97/97) | 99.8 % line / 99.1 % branch |
 
 
 ### Batch 1 — what actually changed
@@ -547,6 +548,16 @@ in CI. Real `runClient` smoke checks remain a manual step.
 
 **Verification:** `./gradlew spotlessCheck check` (922 tests), `./gradlew gameTestServer` (94/94), and a manual
 `./gradlew runClient` boot through initialization/resource reload with no crash report or skin-download error.
+
+#### Batch 22 — shell-frame Z-fighting and optional-mod integration coverage ✅
+
+| Item | Change | Verification |
+|---|---|---|
+| Z-fighting | `TileRendererDualVertical` disabled backface culling around the pass-0 shell model render (`glDisable(2884)`/`glEnable(2884)`). The frame is built from touching closed cuboids whose seam faces are coplanar and opposite-facing; with culling off both faces rasterized at the same depth, making corners shimmer. Culling now stays enabled (the alpha pass already ran with culling on). | `TileRendererDualVerticalCullingTest` renders constructor and storage pass 0 with a static GL11 mock and asserts culling is never disabled/enabled; manual client check pending |
+| Optional-mod coverage | With the optional mods now on the dev/test runtime via `devOnlyNonPublishable(rfg.deobf(...))`: new `CoFHIntegrationTest` pushes RF from a treadmill into a real CoFH `TileEnergyHandler`/`EnergyStorage` (and a full handler refuses more); `WailaShellProviderTest` registers through the real `ModuleRegistrar` (headless lang/config lookups mocked); `MorphCompatTest` pins the real `morph.api.Api` method signatures; `SyncLifecycleTest` covers `load` detecting Morph/CoFH present; `ServerGameTests` asserts the optional-mod flags match `Loader.isModLoaded` and iChunUtil loads. | 928 unit tests; `gameTestServer` 97/97 |
+
+**Verification:** `./gradlew spotlessCheck check` (928 tests) and `./gradlew gameTestServer` (97/97,
+`SYNC_GAMETEST_OK`).
 
 #### Deferred beyond batch 6 (explicitly out of scope for this goal)
 
